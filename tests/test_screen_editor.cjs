@@ -250,7 +250,7 @@ test('screen controls have independent accessible tabs and preserve the layout d
   await w.ScreenUI.load();const d=w.document;
   assert.equal(d.querySelector('[data-settings-page="device"] #screenEditor'),null);
   assert(d.querySelector('[data-settings-page="screen"] #screenEditor'));
-  assert.equal(d.querySelectorAll('[role=tab]').length,7);
+  assert.equal(d.querySelectorAll('[role=tab]').length,8);
   click('#screenTab_appearance');assert.equal(d.querySelector('#screenPanel_layout').hidden,true);
   const tab=d.querySelector('#screenTab_appearance');tab.dispatchEvent(new w.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
   assert.equal(d.querySelector('#screenTab_display').getAttribute('aria-selected'),'true');
