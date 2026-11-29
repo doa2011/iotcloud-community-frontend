@@ -189,3 +189,13 @@ test('G3 custom update catalog validates exact model, channel and bounded relati
   assert.throws(()=>api.customManifest({...manifest,components:{mcu:{...manifest.components.mcu,size:1}}},url,'dev'));
  }finally{f.dom.window.close();}
 });
+
+test('G3 LAN HTTP SHA256 fallback matches standard SHA256 vectors',async()=>{
+ const f=await fixture({model:'daikin'});try{
+  const {createHash}=require('node:crypto');
+  for(const n of [0,3,55,56,63,64,65,421888]){
+   const b=Uint8Array.from({length:n},(_,i)=>i%251);
+   assert.equal(await f.w.ScreenUI.customSha256(b),createHash('sha256').update(b).digest('hex'));
+  }
+ }finally{f.dom.window.close();}
+});
