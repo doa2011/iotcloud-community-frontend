@@ -157,3 +157,20 @@ test('catch-up preserves write priority, queued read cancellation, serial reques
   assert.equal(f.w.UI.state.led_enabled,false);assert.equal(input.value,'unsaved draft');assert.equal(f.maxActive(),1);
  }finally{f.dom.window.close();}
 });
+
+test('G3 header shows both running firmware versions and refreshes MCU independently',async()=>{
+ const f=await fixture({model:'daikin'});try{
+  const version=()=>f.w.document.querySelector('#chips').textContent;
+  f.state.hardware_model='BRY88BBA15G';f.state.version='1.0.0-29c367';
+  f.state.screen={mcu_version:'iotcloud-screen-0.0.0-f8775f'};
+  await f.w.UI.reload({full:true});
+  assert.match(version(),/ESP32 1\.0\.0-29c367 \/ MCU 0\.0\.0-f8775f/);
+  f.state.screen={mcu_version:'SV.04.00.04.00'};
+  await f.w.UI.reload({full:true});
+  assert.match(version(),/ESP32 1\.0\.0-29c367 \/ MCU SV\.04\.00\.04\.00/);
+  f.state.screen={};await f.w.UI.reload({full:true});
+  assert.match(version(),/ESP32 1\.0\.0-29c367 \/ MCU —/);
+  f.state.hardware_model='BRY88AX151K';await f.w.UI.reload({full:true});
+  assert.doesNotMatch(version(),/ESP32 .* \/ MCU/);
+ }finally{f.dom.window.close();}
+});

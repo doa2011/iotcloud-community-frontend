@@ -249,11 +249,20 @@ function header(dev){
   h('div',{class:'chips',id:'chips'}));
 }
 function chip(dotCls,labelKey,value){return h('span',{class:'chip'},h('span',{class:'dot '+dotCls}),h('span',{i18n:labelKey}),value!=null&&h('b',{},value));}
+// G3 has two independently updated applications. Keep the API version intact;
+ // only the presentation combines the running ESP32 and reported screen MCU.
+function firmwareDisplay(s){
+ const esp=s.version||'—';
+ if(s.hardware_model!=='BRY88BBA15G')return esp;
+ const raw=typeof s.screen?.mcu_version==='string'?s.screen.mcu_version.trim():'';
+ const mcu=raw.replace(/^iotcloud-screen-/,'');
+ return 'ESP32 '+esp+' / MCU '+(mcu||'—');
+}
 function renderChips(s){
  const c=$('chips');if(!c)return;
  const wifi=s.wifi_connected?chip('ok','chip.wifi',s.ssid+' · '+s.ip):s.ap_active?chip('warn','chip.hotspot',s.ap_name):chip('bad','chip.wifi',t('state.connecting'));
  const mq=!s.mqtt_host?chip('','chip.mqtt',t('state.off')):s.mqtt_connected?chip('ok','chip.mqtt',t('state.ready')):chip('warn','chip.mqtt',t('s.'+(s.mqtt_status||'connecting')));
- c.replaceChildren(wifi,mq,h('span',{class:'chip'},h('span',{i18n:'chip.firmware'}),h('b',{class:'num'},s.version||'—')),...(mayM1&&UI.device.model==='M1'?[h('span',{class:'chip'},h('span',{i18n:'mcu.version'}),h('b',{class:'num'},mcuVersion?.version_received?mcuVersion.version:t('mcu.unknown')))]:[]),...(UI.device.chips?UI.device.chips(s):[]));
+ c.replaceChildren(wifi,mq,h('span',{class:'chip'},h('span',{i18n:'chip.firmware'}),h('b',{class:'num'},firmwareDisplay(s))),...(mayM1&&UI.device.model==='M1'?[h('span',{class:'chip'},h('span',{i18n:'mcu.version'}),h('b',{class:'num'},mcuVersion?.version_received?mcuVersion.version:t('mcu.unknown')))]:[]),...(UI.device.chips?UI.device.chips(s):[]));
 }
 function renderBanners(s,lost){
  const b=$('banners');if(!b)return;b.replaceChildren();
@@ -604,7 +613,7 @@ function firmwarePage(dev){
  return {el:h('div',{class:'stack'},pageHead('nav.firmware','fw.lead'),sum,...(mcu?[mcu.el]:[]),card('fw.compare_title',null,h('p',{class:'help',i18n:'fw.compare_help'}),comparison),online,
   card('fw.install',null,picker,h('div',{style:'margin-top:16px'},fileForm,urlForm),h('div',{class:'stack',style:'margin-top:20px'},prog,state,cancel),info(dev.otaHintKey))),
   capabilities(caps){if(conversion&&caps.ota_variant_conversion!=='full-to-hub'){conversionInput.checked=false;conversion.remove();conversionMode();}online.hidden=!caps.actions?.includes('ota.sources.get');installCapabilities(caps);},
-  status(s){identity=s;comparisonLink();if(mcu)mcu.refresh().catch(()=>{});sum.replaceChildren(summary([['fw.version',h('span',{class:'num'},s.version||'—')],['fw.state',t('s.'+(s.ota_state||'idle'))],s.ota_error?['fw.error',h('span',{class:'badge bad'},s.ota_error)]:null]));
+  status(s){identity=s;comparisonLink();if(mcu)mcu.refresh().catch(()=>{});sum.replaceChildren(summary([['fw.version',h('span',{class:'num'},firmwareDisplay(s))],['fw.state',t('s.'+(s.ota_state||'idle'))],s.ota_error?['fw.error',h('span',{class:'badge bad'},s.ota_error)]:null]));
    cancel.hidden=!UI.caps?.actions?.includes('ota.cancel')||!s.ota_active||s.ota_mode==='committing';
    if(s.ota_active){prog.value=s.ota_progress;state.textContent=t('fw.progress',{p:s.ota_progress});}}};
 }
