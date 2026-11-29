@@ -174,3 +174,18 @@ test('G3 header shows both running firmware versions and refreshes MCU independe
   assert.doesNotMatch(version(),/ESP32 .* \/ MCU/);
  }finally{f.dom.window.close();}
 });
+
+test('G3 custom update catalog validates exact model, channel and bounded relative assets',async()=>{
+ const f=await fixture({model:'daikin'});try{
+  const api=f.w.ScreenUI,url=api.customManifestUrl('https://example.test/g3-ota/','dev');
+  assert.equal(url.href,'https://example.test/g3-ota/g3/dev/manifest.json');
+  const manifest={schema:1,model:'BRY88BBA15G',channel:'dev',build:3,components:{mcu:{version:'0.0.0-f8775f',size:421888,sha256:'a'.repeat(64),url:'build-3/screen.bin'}}};
+  assert.equal(api.customManifest(manifest,url,'dev').components.mcu.url,'https://example.test/g3-ota/g3/dev/build-3/screen.bin');
+  assert.throws(()=>api.customManifest({...manifest,model:'other'},url,'dev'));
+  assert.throws(()=>api.customManifest(manifest,url,'stable'));
+  for(const path of ['../screen.bin','https://other.test/a.bin','//other.test/a.bin','a/%2e%2e/b']){
+   assert.throws(()=>api.customManifest({...manifest,components:{mcu:{...manifest.components.mcu,url:path}}},url,'dev'));
+  }
+  assert.throws(()=>api.customManifest({...manifest,components:{mcu:{...manifest.components.mcu,size:1}}},url,'dev'));
+ }finally{f.dom.window.close();}
+});

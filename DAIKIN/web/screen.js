@@ -897,5 +897,106 @@ for(const [key,sections]of Object.entries(screenTabs)){
  b.onclick=()=>showScreenTab(key);b.onkeydown=e=>{const keys=Object.keys(screenTabs),i=keys.indexOf(key);if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){e.preventDefault();showScreenTab(keys[e.key==='Home'?0:e.key==='End'?keys.length-1:(i+(e.key==='ArrowRight'?1:keys.length-1))%keys.length],true);}};tabBar.append(b);
 }
 root.append(h('h2',{i18n:'screen.title_main'}),tabBar,tabPanels);
-window.ScreenUI={status(s){root.hidden=s.hardware_model!=='BRY88BBA15G';if(root.hidden)return;deviceKey=s.device_id||s.id||deviceKey;const capsBefore=lastStatus?.capabilities;lastStatus=s.screen||{};if(!remotePageBusy)remotePageData=lastStatus.page;renderRemotePage();if(!diagBusy)diagStart.disabled=diagRead.disabled=!(lastStatus.capabilities&524288);pushSection.hidden=cameraSection.hidden=!(lastStatus.capabilities&4194304);albumSection.hidden=!(lastStatus.capabilities&4194304);const albumTab=document.querySelector("#screenTab_album");if(albumTab)albumTab.hidden=albumSection.hidden;linkSection.hidden=!(lastStatus.capabilities&16777216);pushSource.hidden=!(lastStatus.capabilities&33554432);addType.querySelector('option[value="8"]').disabled=!(lastStatus.capabilities&8388608);if(capsBefore!==lastStatus.capabilities){componentForm();renderAppearance();}fontUpload.disabled=appearanceBusy||!(lastStatus.capabilities&16384);if(appearanceSection.hidden===appearanceSupported())renderAppearance();moduleData=lastStatus.module;renderModule();renderCalibration(lastStatus.calibration);if(policyPending&&!policyDirty&&lastStatus.display?.applied_revision===policyPending){policyState.textContent=t('screen.policy_applied',{revision:policyPending});policyPending=0;}info.textContent=t(lastStatus.extension_supported?'screen.extension':'screen.factory')+' · '+t('screen.revisions',{saved:lastStatus.layout_revision||0,applied:lastStatus.mcu_layout_revision||0});if(!firmwareBusy&&!firmwareMessage)otaState.textContent=lastStatus.ota?.state||'';renderRecovery(lastStatus.recovery);renderStartup(lastStatus.startup);applyBrightnessData({settings:lastStatus.settings,request:lastStatus.settings_request,brightness:lastStatus.brightness});},load:loadLayout,enter:async()=>{if(!scene&&!loading)await loadLayout();},loadBrightness,loadPolicy,loadStartup,undo};
+
+/* Custom G3 catalog: browser fetches a bounded manifest and immutable assets.
+ * No credentials are sent to the catalog host. Never invoke unsigned OTA. */
+const g3AssetLimits={esp32:0x1e0000+192,mcu:421888,sense:0x100000,font:0x1fe000};
+function g3ManifestUrl(base,channel){
+ const u=new URL(base);
+ if(!['https:','http:'].includes(u.protocol)||u.username||u.password||u.search||u.hash||!['stable','beta','dev'].includes(channel))throw Error('Invalid OTA source URL / channel');
+ if(!u.pathname.endsWith('.json'))u.pathname=u.pathname.replace(/\/+$/,'')+'/g3/'+channel+'/manifest.json';
+ return u;
+}
+function g3Manifest(value,url,channel){
+ if(!value||value.schema!==1||value.model!=='BRY88BBA15G'||value.channel!==channel||!Number.isSafeInteger(value.build)||value.build<1||
+    !value.components||typeof value.components!=='object'||Array.isArray(value.components))throw Error('Invalid G3 manifest identity');
+ const components={};
+ for(const [kind,a] of Object.entries(value.components)){
+  if(!Object.hasOwn(g3AssetLimits,kind)||!a||typeof a.version!=='string'||!/^[A-Za-z0-9._+-]{1,64}$/.test(a.version)||
+     !Number.isSafeInteger(a.size)||a.size<32||a.size>g3AssetLimits[kind]||(kind==='mcu'&&a.size!==421888)||
+     typeof a.sha256!=='string'||!/^[a-f0-9]{64}$/.test(a.sha256)||
+     typeof a.url!=='string'||!/^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*$/.test(a.url)||a.url.split('/').some(p=>p==='.'||p==='..')||
+     (kind==='esp32'&&!['signed','raw'].includes(a.format))||
+     (kind==='esp32'&&a.format==='signed'&&!a.url.endsWith('.signed')))throw Error('Invalid component: '+kind);
+  components[kind]={version:a.version,size:a.size,sha256:a.sha256,url:new URL(a.url,url).href,format:a.format||''};
+ }
+ if(!Object.keys(components).length)throw Error('Empty G3 manifest');
+ return {build:value.build,components,changelog:Array.isArray(value.changelog)?value.changelog.filter(s=>typeof s==='string').slice(0,20).map(s=>s.slice(0,300)):[]};
+}
+async function g3Read(url,max){
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),30000);
+ try{
+  const response=await fetch(url,{cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:controller.signal});
+  if(!response.ok)throw Error('HTTP '+response.status);
+  if(!response.body?.getReader)throw Error('Streaming fetch unavailable');
+  const reader=response.body.getReader(),chunks=[];let size=0;
+  try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>max)throw Error('Response too large');chunks.push(value);}}
+  finally{await reader.cancel().catch(()=>{});}
+  const out=new Uint8Array(size);let at=0;for(const chunk of chunks){out.set(chunk,at);at+=chunk.length;}return out;
+ }finally{clearTimeout(timer);}
+}
+function customUpdatePanel(){
+ const zh=()=>I18N.lang!=='en',tr=(en,cn)=>zh()?cn:en;
+ const source=input('','url',{id:'g3CustomOtaSource',placeholder:'https://doa2011.github.io/g3-ota/',maxLength:400});
+ const channel=h('select',{id:'g3CustomOtaChannel'},...['stable','beta','dev'].map(v=>h('option',{value:v},v)));
+ channel.value='dev';
+ try{const cfg=JSON.parse(localStorage.getItem('g3.custom.ota')||'null');if(cfg){source.value=cfg.source||'';channel.value=cfg.channel||'dev';}}catch{}
+ const state=h('p',{class:'help',id:'g3CustomOtaState',role:'status'}),rows=h('div',{class:'stack',id:'g3CustomOtaRows'});
+ let current={},generation=0,busy=false;
+ const invalidate=()=>{generation++;rows.replaceChildren();state.textContent='';};
+ source.oninput=channel.onchange=invalidate;
+ const check=h('button',{class:'btn',type:'button',id:'g3CustomOtaCheck'},tr('Check custom source','检测自定义升级源'));
+ const panel=h('section',{class:'card stack',hidden:true,id:'g3CustomOta'},h('h2',{},tr('Custom G3 update source','G3 自定义升级源')),
+  h('label',{class:'field'},h('span',{},tr('Server or manifest URL','服务器或清单地址')),source),
+  h('label',{class:'field'},h('span',{},tr('Channel','升级通道')),channel),check,state,rows,
+  h('p',{class:'help'},tr('The browser checks the catalog. No automatic installation. Prefer HTTPS; the server must permit CORS.','浏览器检测清单，不自动安装。建议 HTTPS；服务器须允许跨域访问。')));
+ const versionFor=kind=>kind==='esp32'?current.version:kind==='mcu'?current.screen?.mcu_version?.replace(/^iotcloud-screen-/,''):null;
+ check.onclick=()=>UI.run(check,async()=>{
+  const token=++generation;rows.replaceChildren();state.textContent=tr('Checking…','检测中…');
+  try{
+   const url=g3ManifestUrl(source.value.trim(),channel.value);
+   const manifest=g3Manifest(JSON.parse(new TextDecoder().decode(await g3Read(url.href,16384))),url,channel.value);
+   if(token!==generation)return;
+   try{localStorage.setItem('g3.custom.ota',JSON.stringify({source:source.value.trim(),channel:channel.value}));}catch{}
+   state.textContent=tr('Build ','构建 ')+manifest.build;
+   for(const [kind,a] of Object.entries(manifest.components)){
+    const old=versionFor(kind),same=old===a.version;
+    const name={esp32:'ESP32',mcu:'MCU',sense:tr('Sense assets','天气动画资源'),font:tr('Font','字库')}[kind];
+    const download=h('a',{class:'btn',href:a.url,target:'_blank',rel:'noopener noreferrer',referrerPolicy:'no-referrer'},tr('Download','下载'));
+    const detail=h('p',{class:'help'},(old||'—')+' → '+a.version+' · '+(same?tr('Same version','版本相同'):old?tr('Different version','版本不同'):tr('Installed version unknown','当前版本未知')));
+    const hash=h('p',{class:'help',style:'overflow-wrap:anywhere'},'SHA256: '+a.sha256);
+    const controls=h('div',{class:'row'},download);
+    if(kind==='mcu'&&!same){
+     const install=h('button',{class:'btn',type:'button'},tr('Install MCU','安装 MCU'));
+     install.onclick=()=>UI.run(install,async()=>{
+      if(busy||token!==generation||UI.identityChanged)return;
+      busy=true;try{await installFirmware(async()=>({bytes:await g3Read(a.url,a.size),sha256:a.sha256}));}finally{busy=false;}
+     });controls.append(install);
+    }
+    if(kind==='esp32'&&a.format==='signed'&&!same){
+     const install=h('button',{class:'btn',type:'button'},tr('Install signed ESP32','安装签名 ESP32'));
+     install.onclick=()=>UI.run(install,async()=>{
+      if(busy||token!==generation||UI.identityChanged)return;
+      if(!await UI.confirm({title:tr('Install signed ESP32','安装签名 ESP32'),body:a.version+' · '+tr('Keep power connected. Device signature validation is required.','保持供电，设备将强制验证签名。'),ok:tr('Install','安装')}))return;
+      if(token!==generation||UI.identityChanged)return;
+      busy=true;try{
+       const bytes=await g3Read(a.url,a.size);if(bytes.length!==a.size)throw Error('Asset size mismatch');
+       if(globalThis.crypto?.subtle){const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),n=>n.toString(16).padStart(2,'0')).join('');if(hash!==a.sha256)throw Error('SHA256 mismatch');}
+       else throw Error(tr('Use HTTPS WebUI for digest verification, or download and verify locally.','当前网页不是安全上下文，请下载并在本地校验，或通过 HTTPS WebUI 安装。'));
+       if(token!==generation||UI.identityChanged)return;
+       const r=await deviceFetch('/api/v1/ota/upload',{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:bytes});
+       if(r.status!==202)throw Error('OTA HTTP '+r.status);
+       state.textContent=tr('ESP32 accepted; reconnect after reboot.','ESP32 已接受升级，请重启后重新连接。');
+      }finally{busy=false;}
+     });controls.append(install);
+    }
+    rows.append(h('div',{class:'stack'},h('b',{},name),detail,hash,controls));
+   }
+   if(manifest.changelog.length)rows.append(h('p',{class:'help'},manifest.changelog.join(' · ')));
+  }catch(e){if(token===generation){state.textContent=tr('Check failed: ','检测失败：')+e.message;throw e;}}
+ });
+ return {el:panel,status(s){current=s;panel.hidden=s.hardware_model!=='BRY88BBA15G';}};
+}
+
+window.ScreenUI={customUpdatePanel,customManifest:g3Manifest,customManifestUrl:g3ManifestUrl,status(s){root.hidden=s.hardware_model!=='BRY88BBA15G';if(root.hidden)return;deviceKey=s.device_id||s.id||deviceKey;const capsBefore=lastStatus?.capabilities;lastStatus=s.screen||{};if(!remotePageBusy)remotePageData=lastStatus.page;renderRemotePage();if(!diagBusy)diagStart.disabled=diagRead.disabled=!(lastStatus.capabilities&524288);pushSection.hidden=cameraSection.hidden=!(lastStatus.capabilities&4194304);albumSection.hidden=!(lastStatus.capabilities&4194304);const albumTab=document.querySelector("#screenTab_album");if(albumTab)albumTab.hidden=albumSection.hidden;linkSection.hidden=!(lastStatus.capabilities&16777216);pushSource.hidden=!(lastStatus.capabilities&33554432);addType.querySelector('option[value="8"]').disabled=!(lastStatus.capabilities&8388608);if(capsBefore!==lastStatus.capabilities){componentForm();renderAppearance();}fontUpload.disabled=appearanceBusy||!(lastStatus.capabilities&16384);if(appearanceSection.hidden===appearanceSupported())renderAppearance();moduleData=lastStatus.module;renderModule();renderCalibration(lastStatus.calibration);if(policyPending&&!policyDirty&&lastStatus.display?.applied_revision===policyPending){policyState.textContent=t('screen.policy_applied',{revision:policyPending});policyPending=0;}info.textContent=t(lastStatus.extension_supported?'screen.extension':'screen.factory')+' · '+t('screen.revisions',{saved:lastStatus.layout_revision||0,applied:lastStatus.mcu_layout_revision||0});if(!firmwareBusy&&!firmwareMessage)otaState.textContent=lastStatus.ota?.state||'';renderRecovery(lastStatus.recovery);renderStartup(lastStatus.startup);applyBrightnessData({settings:lastStatus.settings,request:lastStatus.settings_request,brightness:lastStatus.brightness});},load:loadLayout,enter:async()=>{if(!scene&&!loading)await loadLayout();},loadBrightness,loadPolicy,loadStartup,undo};
 })();
