@@ -98,6 +98,7 @@ const server=http.createServer(async(req,res)=>{
    await page.locator('dialog button.primary').click();
    await page.waitForFunction(()=>/installed|安装完成/.test(document.querySelector('#screenSensePackState').textContent));
    assert.equal(sense.resource_state,1);assert.equal(sense.received,sensePack.length);assert.equal(sense.crc,crc(sensePack));
+   assert.equal(await page.locator('#screenSensePackInstall').isDisabled(),true);
    assert.equal(writes.filter(w=>w.action==='screen.sense.begin').length,1);
    assert.equal(writes.filter(w=>w.action==='screen.sense.chunk').length,1);
    assert.equal(writes.filter(w=>w.action==='screen.sense.commit').length,1);
