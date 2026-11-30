@@ -5,9 +5,29 @@ function fixture({appearanceEnabled=false,capabilities=appearanceEnabled?8189:0}
  const html=require('./render_page.cjs')('DAIKIN/web/index.html'),dom=new JSDOM(html,{runScripts:'outside-only',url:'http://device.local/#settings/device'}),w=dom.window;
  w.HTMLCanvasElement.prototype.getContext=()=>({font:'',measureText(text){return {width:text.length*parseFloat(this.font)*.64};}});w.TextEncoder=TextEncoder;w.TextDecoder=TextDecoder;w.scrollTo=()=>{};w.setTimeout=()=>0;w.setInterval=()=>0;require('./legacy_device_fixture.cjs')(w);
  const scripts=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1]);scripts.forEach((s,i)=>{if(i===scripts.length-1)w.UI.start=dev=>w.UI.device=dev;vm.runInContext(s,dom.getInternalVMContext());});
- w.I18N.set('en');w.ScreenUI.status({hardware_model:'BRY88BBA15G',screen:{extension_supported:true,layout_revision:1,mcu_layout_revision:0,capabilities}});
+ w.I18N.set('en');w.UI.confirm=async()=>true;
+ w.ScreenUI.status({hardware_model:'BRY88BBA15G',screen:{extension_supported:true,layout_revision:1,mcu_layout_revision:0,layout_defaults_restore_supported:true,capabilities}});
  let current=codec?cp.execFileSync(codec,['default']):Buffer.from(w.ScreenLayout.encode({revision:1,pages:[{enabled:true,title:'Room'}],items:[{id:1,page:0,type:1,binding:6,x:0,y:0,w:2,h:2,source:1,title:'CO2',unit:'ppm'}]}));
- const writes=[];let staged,meta;let ap=w.ScreenAppearance.defaults(),rejectAppearance=false;
+const firmwarePreset=()=>({schema:3,revision:1,
+  pages:['时钟','空气数据','变化趋势','户外天气','提醒事项','外部数据'].map((title,i)=>({id:i+1,enabled:true,title})),
+  items:[
+   {id:1,page:0,type:0,binding:0,x:0,y:0,w:4,h:2,source:0,title:'时钟',unit:''},
+   {id:2,page:0,type:1,binding:2,x:0,y:3,w:4,h:1,source:0,title:'CO2',unit:'ppm'},
+   {id:3,page:0,type:1,binding:3,x:0,y:5,w:4,h:1,source:0,title:'PM2.5',unit:'ug/m3'},
+   {id:4,page:0,type:1,binding:0,x:0,y:4,w:4,h:1,source:0,title:'温度',unit:'C'},
+   {id:5,page:0,type:6,binding:0,x:0,y:2,w:4,h:1,source:0,title:'户外天气',unit:''},
+   {id:6,page:1,type:1,binding:2,x:0,y:0,w:2,h:2,source:0,title:'CO2',unit:'ppm'},
+   {id:7,page:1,type:1,binding:3,x:2,y:0,w:2,h:2,source:0,title:'PM2.5',unit:'ug/m3'},
+   {id:8,page:1,type:1,binding:0,x:0,y:2,w:2,h:2,source:0,title:'温度',unit:'C'},
+   {id:9,page:1,type:1,binding:1,x:2,y:2,w:2,h:2,source:0,title:'湿度',unit:'%'},
+   {id:10,page:1,type:1,binding:4,x:0,y:4,w:2,h:2,source:0,title:'TVOC',unit:''},
+   {id:11,page:1,type:1,binding:5,x:2,y:4,w:2,h:2,source:0,title:'甲醛',unit:'raw'},
+   {id:12,page:2,type:3,binding:2,x:0,y:0,w:4,h:6,source:0,title:'CO2',unit:'ppm'},
+   {id:14,page:3,type:6,binding:0,x:0,y:0,w:4,h:6,source:0,title:'户外天气',unit:''},
+   {id:15,page:4,type:7,binding:0,x:0,y:0,w:4,h:6,source:0,title:'提醒事项',unit:''},
+   {id:16,page:5,type:2,binding:6,x:0,y:0,w:4,h:6,source:0,title:'外部数据',unit:''}
+  ].map(it=>({...it,hours:24,series_count:1,text:''}))});
+ const writes=[];let preview=0;let staged,meta;let ap=w.ScreenAppearance.defaults(),rejectAppearance=false;
  const brightness={settings:{display:{luminance:60,data_type:1,power_screen_time:2,battery_screen_time:1}},saved_settings:{},snapshot_age_ms:0,request:{token:'',code:-1,state:'idle'},brightness:{available:true,supported:true,requested_percent:60,ceiling_percent:10,applied_percent:10,asleep:false}};
  let rejectBrightness=false;let policy={supported:true,page_policy_supported:!!(capabilities&268435456),home_page_id:0,page_overrides:[],revision:1,applied_revision:1,max_plans:8,ceiling:40,external_minutes:2,battery_minutes:1,idle_brightness:0,idle_page:255,plans:[]};
  w.command=async(action,params={})=>{
@@ -22,11 +42,18 @@ function fixture({appearanceEnabled=false,capabilities=appearanceEnabled?8189:0}
    if(!rejectBrightness){brightness.settings.display={...params.display};Object.assign(brightness.brightness,{requested_percent:params.display.luminance,applied_percent:Math.min(10,params.display.luminance)});}
    return {token};
   }
+  if(action==='status.get'){const revision=current.readUInt32LE(4);return {screen:{layout_defaults_restore_supported:true,layout_revision:revision,mcu_layout_revision:revision,layout_sync:'applied',layout_error:''}};}
+  if(action==='screen.layout.defaults.restore'){assert.equal(params.revision,current.readUInt32LE(4));const next=firmwarePreset();next.revision=params.revision+1;current=Buffer.from(w.ScreenLayout.encode(next));return {revision:next.revision};}
   if(action==='screen.layout.get')return {revision:current.readUInt32LE(4),offset:params.offset,total:current.length,crc:w.ScreenLayout.crc(current),bytes:current.subarray(params.offset,params.offset+params.limit).toString('base64')};
   if(action==='screen.layout.begin'){meta=params;staged=Buffer.alloc(params.total);return {};}
   if(action==='screen.layout.chunk'){Buffer.from(params.bytes,'base64').copy(staged,params.offset);return {};}
   if(action==='screen.layout.commit'){assert.equal(w.ScreenLayout.crc(staged),meta.crc);current=staged;return {revision:meta.revision};}
   if(action==='screen.reminders.get')return {timezone:480,wake:2,rules:[],notices:[]};
+  if(action.startsWith('screen.sense.preview.')){
+   if(action.endsWith('.start'))preview=params.mode;
+   if(action.endsWith('.stop'))preview=0;
+   return {supported:true,state:'complete',code:0,session:1,request:2,mode:preview,remaining_ms:preview?60000:0,bank_state:3,entries:120,cache_bytes:1000,cache_capacity:16384,hits:10,misses:2,errors:0,draw_calls:20,tracks:preview?3:0};
+  }
   if(action==='screen.weather.get')return {config:{provider:'qweather',host:'test.qweatherapi.com',enabled:true,key_set:true,latitude:31.2,longitude:121.4,label:'Shanghai',interval:900}};
   return {};
  };
@@ -73,6 +100,28 @@ test('screen layout uses the actual MCU SCN3 ABI and preserves edits after save'
   let unit=d.querySelector('[data-component-field="unit"]');unit.value='API';unit.dispatchEvent(new w.Event('change'));click('#screenSave');await flush();assert.equal(w.ScreenLayout.decode(current()).items[0].unit,'API');assert.equal(current().readUInt32LE(4),3);
   if(codec){const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'screen-abi-'));try{const p=path.join(tmp,'scene.bin');fs.writeFileSync(p,current());assert.equal(cp.execFileSync(codec,[p],{encoding:'utf8'}).trim(),`3 ${w.ScreenLayout.crc(current())}`);}finally{fs.rmSync(tmp,{recursive:true});}}
   assert.equal(d.querySelector('#screenSync').textContent.includes('undefined'),false);
+ }finally{dom.window.close();}
+});
+test('firmware preset restore backs up the edited layout and can restore that custom backup',async()=>{
+ const {dom,w,writes,current,flush,click}=fixture();try{
+  await w.ScreenUI.load();const d=w.document;click('#screenEdit');
+  d.querySelector('[data-component]').click();
+  const title=d.querySelector('[data-component-field="title"]');title.value='My custom layout';title.dispatchEvent(new w.Event('change'));
+  const draft=JSON.parse(w.localStorage.getItem('iotcloud.screen.layout.v3.device.local'));
+  assert.equal(draft.scene.items[0].title,'My custom layout');
+  click('#screenRestoreDefaults');await flush();
+  const request=writes.findLast(x=>x.action==='screen.layout.defaults.restore');
+  assert.deepEqual(request.params,{revision:1});
+  const key='iotcloud.screen.layout.preset-backup.v1.device.local',record=JSON.parse(w.localStorage.getItem(key));
+  assert.equal(record.source,'browser_draft');
+  const backup=Buffer.from(record.bytes,'base64');assert.equal(w.ScreenLayout.crc(backup),record.crc);
+  const preset=w.ScreenLayout.decode(current());assert.equal(preset.revision,2);assert.equal(preset.pages.length,6);assert.equal(preset.items.length,15);
+  assert.equal(preset.items.find(it=>it.id===5).type,6);
+  assert.match(d.querySelector('#screenLayoutRestoreState').textContent,/acknowledged by MCU/i);
+  click('#screenRestoreCustom');await flush();
+  const restored=w.ScreenLayout.decode(current());assert.equal(restored.revision,3);assert.equal(restored.items[0].title,'My custom layout');
+  assert.ok(writes.some(x=>x.action==='screen.layout.begin'));assert.ok(writes.some(x=>x.action==='screen.layout.commit'));
+  assert.ok(w.localStorage.getItem(key));
  }finally{dom.window.close();}
 });
 test('TVOC number and grade persist per component and require the negotiated capability',async()=>{
@@ -250,7 +299,7 @@ test('screen controls have independent accessible tabs and preserve the layout d
   await w.ScreenUI.load();const d=w.document;
   assert.equal(d.querySelector('[data-settings-page="device"] #screenEditor'),null);
   assert(d.querySelector('[data-settings-page="screen"] #screenEditor'));
-  assert.equal(d.querySelectorAll('[role=tab]').length,7);
+  assert.equal(d.querySelectorAll('[role=tab]').length,8);
   click('#screenTab_appearance');assert.equal(d.querySelector('#screenPanel_layout').hidden,true);
   const tab=d.querySelector('#screenTab_appearance');tab.dispatchEvent(new w.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
   assert.equal(d.querySelector('#screenTab_display').getAttribute('aria-selected'),'true');
@@ -523,4 +572,18 @@ test('home and per-page standby bind stable page IDs, preserve inheritance and g
   assert.equal(d.getElementById('screenPolicyHome').value,'0');
  }finally{dom.window.close();}
  const legacy=fixture();try{await legacy.w.ScreenUI.load();await legacy.w.ScreenUI.loadPolicy();assert.equal(legacy.w.document.getElementById('screenPolicyHome').disabled,true);legacy.click('#screenPolicySave');await legacy.flush();assert.equal('home_page_id' in legacy.writes.findLast(x=>x.action==='screen.display.set').params,false);}finally{legacy.dom.window.close();}
+});
+
+test('Sense preview selects cloudy weather, reports diagnostics and restores real weather',async()=>{
+ const {dom,w,writes,flush,click}=fixture({capabilities:1073741824});try{
+  const d=w.document;d.querySelector('#screenSensePreviewMode').value='3';
+  click('#screenSensePreviewStart');await flush();
+  assert.deepEqual(writes.find(x=>x.action==='screen.sense.preview.start').params,{mode:3});
+  assert.match(d.querySelector('#screenSensePreviewState').textContent,/60/);
+  assert.match(d.querySelector('#screenSensePreviewDiag').textContent,/120/);
+  click('#screenSensePreviewStop');await flush();
+  assert.ok(writes.some(x=>x.action==='screen.sense.preview.stop'));
+  assert.match(d.querySelector('#screenSensePreviewState').textContent,/inactive/i);
+  assert.ok(!writes.some(x=>x.action==='screen.weather.set'));
+ }finally{dom.window.close();}
 });

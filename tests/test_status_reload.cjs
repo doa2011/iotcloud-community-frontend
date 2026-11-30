@@ -157,3 +157,45 @@ test('catch-up preserves write priority, queued read cancellation, serial reques
   assert.equal(f.w.UI.state.led_enabled,false);assert.equal(input.value,'unsaved draft');assert.equal(f.maxActive(),1);
  }finally{f.dom.window.close();}
 });
+
+test('G3 header shows both running firmware versions and refreshes MCU independently',async()=>{
+ const f=await fixture({model:'daikin'});try{
+  const version=()=>f.w.document.querySelector('#chips').textContent;
+  f.state.hardware_model='BRY88BBA15G';f.state.version='1.0.0-29c367';
+  f.state.screen={mcu_version:'iotcloud-screen-0.0.0-f8775f'};
+  await f.w.UI.reload({full:true});
+  assert.match(version(),/ESP32 1\.0\.0-29c367 \/ MCU 0\.0\.0-f8775f/);
+  f.state.screen={mcu_version:'SV.04.00.04.00'};
+  await f.w.UI.reload({full:true});
+  assert.match(version(),/ESP32 1\.0\.0-29c367 \/ MCU SV\.04\.00\.04\.00/);
+  f.state.screen={};await f.w.UI.reload({full:true});
+  assert.match(version(),/ESP32 1\.0\.0-29c367 \/ MCU —/);
+  f.state.hardware_model='BRY88AX151K';await f.w.UI.reload({full:true});
+  assert.doesNotMatch(version(),/ESP32 .* \/ MCU/);
+ }finally{f.dom.window.close();}
+});
+
+test('G3 custom update catalog validates exact model, channel and bounded relative assets',async()=>{
+ const f=await fixture({model:'daikin'});try{
+  const api=f.w.ScreenUI,url=api.customManifestUrl('https://example.test/g3-ota/','dev');
+  assert.equal(url.href,'https://example.test/g3-ota/g3/dev/manifest.json');
+  const manifest={schema:1,model:'BRY88BBA15G',channel:'dev',build:3,components:{mcu:{version:'0.0.0-f8775f',size:421888,sha256:'a'.repeat(64),url:'build-3/screen.bin'}}};
+  assert.equal(api.customManifest(manifest,url,'dev').components.mcu.url,'https://example.test/g3-ota/g3/dev/build-3/screen.bin');
+  assert.throws(()=>api.customManifest({...manifest,model:'other'},url,'dev'));
+  assert.throws(()=>api.customManifest(manifest,url,'stable'));
+  for(const path of ['../screen.bin','https://other.test/a.bin','//other.test/a.bin','a/%2e%2e/b']){
+   assert.throws(()=>api.customManifest({...manifest,components:{mcu:{...manifest.components.mcu,url:path}}},url,'dev'));
+  }
+  assert.throws(()=>api.customManifest({...manifest,components:{mcu:{...manifest.components.mcu,size:1}}},url,'dev'));
+ }finally{f.dom.window.close();}
+});
+
+test('G3 LAN HTTP SHA256 fallback matches standard SHA256 vectors',async()=>{
+ const f=await fixture({model:'daikin'});try{
+  const {createHash}=require('node:crypto');
+  for(const n of [0,3,55,56,63,64,65,421888]){
+   const b=Uint8Array.from({length:n},(_,i)=>i%251);
+   assert.equal(await f.w.ScreenUI.customSha256(b),createHash('sha256').update(b).digest('hex'));
+  }
+ }finally{f.dom.window.close();}
+});
