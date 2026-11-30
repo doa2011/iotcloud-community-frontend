@@ -170,6 +170,119 @@ const grid=h('div',{class:'screen-grid',id:'screenGrid',role:'group','aria-label
 const layoutKey=()=>`iotcloud.screen.layout.v3.${deviceKey}`;
 function storeDraft(){try{localStorage.setItem(layoutKey(),JSON.stringify({v:3,base:baseRevision,scene,appearance,appearanceBase,appearanceDirty}));draft.textContent=t(dirty||appearanceDirty?'screen.local_saved':'screen.saved');}catch{draft.textContent=t('screen.storage_error');}}
 function localDraft(){try{const raw=localStorage.getItem(layoutKey());if(!raw)return null;const d=JSON.parse(raw);if(d.v!==3||!num(d.base))throw Error();encode(d.scene);if(d.appearance)A.validate(d.appearance);return d;}catch{draft.textContent=t('screen.storage_error');return null;}}
+
+let layoutRestoreBusy=false;
+const layoutRestoreState=h('p',{class:'help',id:'screenLayoutRestoreState','aria-live':'polite'});
+const layoutBackupKey=()=>`iotcloud.screen.layout.preset-backup.v1.${deviceKey}`;
+function getLayoutBackup(){
+ try{
+  const raw=localStorage.getItem(layoutBackupKey());if(!raw)return null;
+  const record=JSON.parse(raw);
+  if(record.schema!==1||record.model!=='BRY88BBA15G'||record.device!==deviceKey||
+     !num(record.revision)||!num(record.crc)||typeof record.bytes!=='string')return {invalid:true};
+  const bytes=unb64(record.bytes);
+  if(bytes.length!==9520||crc(bytes)!==record.crc)return {invalid:true};
+  const savedScene=decode(bytes);
+  if(savedScene.revision!==record.revision)return {invalid:true};
+  return {record,bytes,scene:savedScene};
+ }catch{return {invalid:true};}
+}
+function saveLayoutBackup(){
+ if(!scene||!num(baseRevision))throw Error(t('screen.layout_not_loaded'));
+ const snapshot=copy(scene);snapshot.revision=baseRevision;
+ const bytes=encode(snapshot);
+ const record={schema:1,model:'BRY88BBA15G',device:deviceKey,revision:baseRevision,
+  created_at:new Date().toISOString(),crc:crc(bytes),bytes:b64(bytes),
+  source:dirty?'browser_draft':'device'};
+ localStorage.setItem(layoutBackupKey(),JSON.stringify(record));
+ return record;
+}
+function layoutRestoreMessage(key,vars){layoutRestoreState.dataset.message='1';layoutRestoreState.textContent=t(key,vars);}
+function renderLayoutRecovery(){
+ const backup=getLayoutBackup();
+ restoreDefaultsButton.disabled=layoutRestoreBusy||loading||appearanceBusy||!scene||lastStatus?.layout_defaults_restore_supported!==true;
+ restoreCustomButton.disabled=layoutRestoreBusy||loading||appearanceBusy||!scene||!backup?.record;
+ exportLayoutBackupButton.disabled=layoutRestoreBusy||!backup?.record;
+ if(!layoutRestoreState.dataset.message){
+  layoutRestoreState.textContent=backup?.record
+   ?t('screen.layout_backup_available',{date:new Date(backup.record.created_at).toLocaleString()})
+   :backup?.invalid?t('screen.layout_backup_corrupt'):t('screen.layout_backup_none');
+ }
+}
+async function currentLayoutStatus(){
+ const result=await command('status.get'),status=result.screen||result;
+ if(!status||!num(status.layout_revision))throw Error(t('screen.layout_status_unavailable'));
+ return status;
+}
+async function waitLayoutApplied(revision){
+ const deadline=Date.now()+15000;
+ while(Date.now()<deadline){
+  const status=await currentLayoutStatus();
+  if(status.layout_revision===revision&&status.mcu_layout_revision===revision&&status.layout_sync==='applied')return status;
+  if(num(status.layout_revision)&&status.layout_revision>revision)throw Error(t('screen.layout_changed'));
+  if(status.layout_revision===revision&&status.layout_error)throw Error(t('screen.layout_sync_failed'));
+  await new Promise(resolve=>setTimeout(resolve,200));
+ }
+ throw Error(t('screen.layout_sync_timeout'));
+}
+async function restoreFirmwareDefaults(){
+ if(layoutRestoreBusy||!scene)return;
+ const status=await currentLayoutStatus();
+ if(status.layout_defaults_restore_supported!==true)throw Error(t('screen.layout_restore_unsupported'));
+ if(status.layout_revision!==baseRevision)throw Error(t('screen.layout_changed_reload'));
+ if(!await UI.confirm({title:t('screen.layout_restore_defaults_title'),
+  body:t('screen.layout_restore_defaults_body',{pages:scene.pages.length,draft:dirty?t('screen.layout_restore_includes_draft'):''}),
+  ok:t('screen.restore_firmware_defaults')}))return;
+ layoutRestoreBusy=true;layoutRestoreMessage('screen.layout_backup_saving');renderLayoutRecovery();
+ try{
+  try{saveLayoutBackup();}catch{throw Error(t('screen.layout_backup_save_failed'));}
+  layoutRestoreMessage('screen.layout_restore_syncing');
+  const receipt=await command('screen.layout.defaults.restore',{revision:baseRevision});
+  const revision=receipt?.revision;
+  if(!num(revision)||revision!==baseRevision+1)throw Error(t('screen.layout_restore_rejected'));
+  await waitLayoutApplied(revision);
+  await loadLayout(true);
+  layoutRestoreMessage('screen.layout_defaults_restored',{revision});
+ }catch(error){
+  layoutRestoreMessage('screen.layout_restore_failed',{message:error.message});
+  throw error;
+ }finally{layoutRestoreBusy=false;renderLayoutRecovery();}
+}
+async function restoreCustomLayout(){
+ if(layoutRestoreBusy)return;
+ const backup=getLayoutBackup();if(!backup?.record)throw Error(t('screen.layout_backup_corrupt'));
+ const status=await currentLayoutStatus();
+ if(status.layout_revision!==baseRevision)throw Error(t('screen.layout_changed_reload'));
+ if(!await UI.confirm({title:t('screen.layout_restore_custom_title'),
+  body:t('screen.layout_restore_custom_body',{date:new Date(backup.record.created_at).toLocaleString()}),
+  ok:t('screen.restore_custom_layout')}))return;
+ layoutRestoreBusy=true;layoutRestoreMessage('screen.layout_custom_uploading');renderLayoutRecovery();
+ try{
+  const candidate=copy(backup.scene);
+  candidate.revision=Math.max(baseRevision,status.layout_revision)+1;
+  const wire=encode(candidate);
+  await command('screen.layout.begin',{revision:candidate.revision,total:wire.length,crc:crc(wire)});
+  for(let offset=0;offset<wire.length;offset+=512)
+   await command('screen.layout.chunk',{offset,bytes:b64(wire.slice(offset,offset+512))});
+  await command('screen.layout.commit',{revision:candidate.revision});
+  await waitLayoutApplied(candidate.revision);
+  await loadLayout(true);
+  layoutRestoreMessage('screen.layout_custom_restored',{revision:candidate.revision});
+ }catch(error){
+  layoutRestoreMessage('screen.layout_restore_failed',{message:error.message});
+  throw error;
+ }finally{layoutRestoreBusy=false;renderLayoutRecovery();}
+}
+function exportLayoutBackup(){
+ const backup=getLayoutBackup();if(!backup?.record)throw Error(t('screen.layout_backup_corrupt'));
+ const blob=new Blob([JSON.stringify(backup.record,null,2)],{type:'application/json'});
+ const url=URL.createObjectURL(blob),link=document.createElement('a');
+ link.href=url;link.download=`g3-screen-layout-${deviceKey.replace(/[^A-Za-z0-9_.-]/g,'_')}-${backup.record.revision}.json`;
+ document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+const restoreDefaultsButton=button('screen.restore_firmware_defaults',restoreFirmwareDefaults,{id:'screenRestoreDefaults',disabled:true});
+const restoreCustomButton=button('screen.restore_custom_layout',restoreCustomLayout,{id:'screenRestoreCustom',disabled:true});
+const exportLayoutBackupButton=button('screen.export_layout_backup',exportLayoutBackup,{id:'screenExportLayoutBackup',disabled:true});
 function change(mutator){
  if(!scene||appearanceBusy)return false;const before={scene:copy(scene),appearance:copy(appearance),dirty,appearanceDirty},id=selected?.id;
  try{mutator();encode(scene);A.validate(appearance);}catch(e){scene=before.scene;appearance=before.appearance;selected=scene.items.find(it=>it.id===id)||null;UI.toast(e.message,true);draw();return false;}
@@ -335,7 +448,7 @@ function componentForm(){
 pageSelect.onchange=()=>{page=Number(pageSelect.value);selected=null;draw();};
 pageTitle.onchange=()=>change(()=>{scene.pages[page].title=pageTitle.value;});
 pageEnabled.onchange=()=>{const enabled=pageEnabled.checked;if(change(()=>{scene.pages[page].enabled=enabled;}))invalidatePolicyPage(page,false);};
-async function loadLayout(){
+async function loadLayout(skipLocalDraft=false){
  if(loading)return;loading=true;try{
   let data=null,revision,expectedCrc;
   for(let a=0;!data||a<data.length;a+=512){const part=await command('screen.layout.get',{offset:a,limit:512});if(!a){if(part.total!==9520)throw Error(t('screen.invalid'));data=new Uint8Array(part.total);revision=part.revision;expectedCrc=part.crc;}
@@ -344,8 +457,8 @@ async function loadLayout(){
   if(crc(data)!==expectedCrc)throw Error(t('screen.invalid'));scene=decode(data);baseRevision=revision;savedSceneCrc=crc(data);
   if(appearanceSupported()){const ap=await command('screen.appearance.get');appearance=A.decode(unb64(ap.bytes));appearanceBase=ap.revision;savedAppearanceCrc=crc(A.encode(appearance));}
   appearanceDirty=false;
-  page=0;selected=null;dirty=false;history=[];draft.textContent='';const saved=localDraft();
-  if(saved&&saved.base===baseRevision){scene=saved.scene;dirty=crc(encode(scene))!==crc(data);if(appearanceSupported()&&saved.appearance&&saved.appearanceBase===appearanceBase){appearance=saved.appearance;appearanceDirty=crc(A.encode(appearance))!==savedAppearanceCrc;}draft.textContent=t('screen.local_restored');}else if(saved)draft.textContent=t('screen.local_changed');draw();
+  page=0;selected=null;dirty=false;history=[];draft.textContent='';const saved=skipLocalDraft?null:localDraft();
+  if(saved&&saved.base===baseRevision){scene=saved.scene;dirty=crc(encode(scene))!==crc(data);if(appearanceSupported()&&saved.appearance&&saved.appearanceBase===appearanceBase){appearance=saved.appearance;appearanceDirty=crc(A.encode(appearance))!==savedAppearanceCrc;}draft.textContent=t('screen.local_restored');}else if(saved)draft.textContent=t('screen.local_changed');else if(skipLocalDraft){try{localStorage.removeItem(layoutKey());}catch{}storeDraft();draft.textContent=t('screen.layout_reloaded');}draw();renderLayoutRecovery();
  }finally{loading=false;}
 }
 function addItem(type){
@@ -364,7 +477,7 @@ const addPage=button('screen.add_page',()=>{
  if(!scene||scene.pages.length>=8)throw Error(t('screen.overlap'));change(()=>{scene.schema=3;scene.pages.push({id:Math.max(0,...scene.pages.map(p=>p.id))+1,enabled:true,title:t('screen.new_page')});page=scene.pages.length-1;selected=null;editing=true;});
 },{id:'screenAddPage'});
 const deletePage=button('screen.delete_page',()=>{if(!scene||scene.pages.length===1)throw Error(t('screen.invalid'));const removed=page;if(change(()=>{const ids=scene.items.filter(it=>it.page===page).map(it=>it.id);ids.forEach(id=>delete appearance.items[id]);scene.pages.splice(page,1);scene.items=scene.items.filter(it=>it.page!==page);scene.items.forEach(it=>{if(it.page>page)it.page--;});page=Math.min(page,scene.pages.length-1);selected=null;}))invalidatePolicyPage(removed,true);},{id:'screenDeletePage'});
-const layout=section('screen.layout',h('div',{class:'row screen-toolbar'},button('screen.load',async()=>{if((dirty||appearanceDirty)&&!await UI.confirm({title:t('screen.load'),body:t('screen.discard'),ok:t('screen.load')}))return;await loadLayout();},{id:'screenLoad'}),save,editButton,undoButton),h('div',{class:'screen-workspace'},h('div',{class:'screen-stage'},h('span',{class:'screen-preview-meta',i18n:'screen.preview_size'}),grid),h('div',{class:'screen-inspector stack'},fieldRow('screen.page',pageSelect),h('div',{class:'row'},addPage,deletePage),fieldRow('screen.title',pageTitle),fieldRow('screen.enabled',pageEnabled),h('div',{class:'row'},addType,button('screen.add',()=>addItem(Number(addType.value)),{id:'screenAddItem'})),itemForm)),draft,h('details',{class:'screen-technical'},h('summary',{i18n:'screen.details'}),info,button('screen.local_load',()=>{const saved=localDraft();if(saved)change(()=>{scene=saved.scene;if(saved.appearance&&saved.appearanceBase===appearanceBase)appearance=saved.appearance;selected=null;page=0;});},{id:'screenLocalLoad'})));
+const layout=section('screen.layout',h('div',{class:'row screen-toolbar'},button('screen.load',async()=>{if((dirty||appearanceDirty)&&!await UI.confirm({title:t('screen.load'),body:t('screen.discard'),ok:t('screen.load')}))return;await loadLayout();},{id:'screenLoad'}),save,editButton,undoButton),h('div',{class:'stack screen-layout-recovery'},h('div',{class:'row'},restoreDefaultsButton,restoreCustomButton,exportLayoutBackupButton),layoutRestoreState),h('div',{class:'screen-workspace'},h('div',{class:'screen-stage'},h('span',{class:'screen-preview-meta',i18n:'screen.preview_size'}),grid),h('div',{class:'screen-inspector stack'},fieldRow('screen.page',pageSelect),h('div',{class:'row'},addPage,deletePage),fieldRow('screen.title',pageTitle),fieldRow('screen.enabled',pageEnabled),h('div',{class:'row'},addType,button('screen.add',()=>addItem(Number(addType.value)),{id:'screenAddItem'})),itemForm)),draft,h('details',{class:'screen-technical'},h('summary',{i18n:'screen.details'}),info,button('screen.local_load',()=>{const saved=localDraft();if(saved)change(()=>{scene=saved.scene;if(saved.appearance&&saved.appearanceBase===appearanceBase)appearance=saved.appearance;selected=null;page=0;});},{id:'screenLocalLoad'})));
 layout.open=true;
 // Appearance is a separate, capability-negotiated document. Layout bytes stay SCN3.
 const appearanceState=h('p',{class:'help',id:'screenAppearanceState',role:'status'}),themeChoices=h('div',{class:'screen-theme-choices'}),paletteFields=h('div',{class:'screen-color-fields'});
@@ -1020,5 +1133,5 @@ function customUpdatePanel(){
  return {el:panel,status(s){current=s;panel.hidden=s.hardware_model!=='BRY88BBA15G';}};
 }
 
-window.ScreenUI={customUpdatePanel,customManifest:g3Manifest,customManifestUrl:g3ManifestUrl,customSha256:g3Sha256,status(s){root.hidden=s.hardware_model!=='BRY88BBA15G';if(root.hidden)return;deviceKey=s.device_id||s.id||deviceKey;const capsBefore=lastStatus?.capabilities;lastStatus=s.screen||{};if(!remotePageBusy)remotePageData=lastStatus.page;renderRemotePage();if(!diagBusy)diagStart.disabled=diagRead.disabled=!(lastStatus.capabilities&524288);pushSection.hidden=cameraSection.hidden=!(lastStatus.capabilities&4194304);albumSection.hidden=!(lastStatus.capabilities&4194304);const albumTab=document.querySelector("#screenTab_album");if(albumTab)albumTab.hidden=albumSection.hidden;linkSection.hidden=!(lastStatus.capabilities&16777216);pushSource.hidden=!(lastStatus.capabilities&33554432);addType.querySelector('option[value="8"]').disabled=!(lastStatus.capabilities&8388608);if(capsBefore!==lastStatus.capabilities){componentForm();renderAppearance();}fontUpload.disabled=appearanceBusy||!(lastStatus.capabilities&16384);if(appearanceSection.hidden===appearanceSupported())renderAppearance();moduleData=lastStatus.module;renderModule();renderCalibration(lastStatus.calibration);if(policyPending&&!policyDirty&&lastStatus.display?.applied_revision===policyPending){policyState.textContent=t('screen.policy_applied',{revision:policyPending});policyPending=0;}info.textContent=t(lastStatus.extension_supported?'screen.extension':'screen.factory')+' · '+t('screen.revisions',{saved:lastStatus.layout_revision||0,applied:lastStatus.mcu_layout_revision||0});if(!firmwareBusy&&!firmwareMessage)otaState.textContent=lastStatus.ota?.state||'';renderRecovery(lastStatus.recovery);renderStartup(lastStatus.startup);applyBrightnessData({settings:lastStatus.settings,request:lastStatus.settings_request,brightness:lastStatus.brightness});},load:loadLayout,enter:async()=>{if(!scene&&!loading)await loadLayout();},loadBrightness,loadPolicy,loadStartup,undo};
+window.ScreenUI={customUpdatePanel,customManifest:g3Manifest,customManifestUrl:g3ManifestUrl,customSha256:g3Sha256,status(s){root.hidden=s.hardware_model!=='BRY88BBA15G';if(root.hidden)return;deviceKey=s.device_id||s.id||deviceKey;const capsBefore=lastStatus?.capabilities;lastStatus=s.screen||{};renderLayoutRecovery();if(!remotePageBusy)remotePageData=lastStatus.page;renderRemotePage();if(!diagBusy)diagStart.disabled=diagRead.disabled=!(lastStatus.capabilities&524288);pushSection.hidden=cameraSection.hidden=!(lastStatus.capabilities&4194304);albumSection.hidden=!(lastStatus.capabilities&4194304);const albumTab=document.querySelector("#screenTab_album");if(albumTab)albumTab.hidden=albumSection.hidden;linkSection.hidden=!(lastStatus.capabilities&16777216);pushSource.hidden=!(lastStatus.capabilities&33554432);addType.querySelector('option[value="8"]').disabled=!(lastStatus.capabilities&8388608);if(capsBefore!==lastStatus.capabilities){componentForm();renderAppearance();}fontUpload.disabled=appearanceBusy||!(lastStatus.capabilities&16384);if(appearanceSection.hidden===appearanceSupported())renderAppearance();moduleData=lastStatus.module;renderModule();renderCalibration(lastStatus.calibration);if(policyPending&&!policyDirty&&lastStatus.display?.applied_revision===policyPending){policyState.textContent=t('screen.policy_applied',{revision:policyPending});policyPending=0;}info.textContent=t(lastStatus.extension_supported?'screen.extension':'screen.factory')+' · '+t('screen.revisions',{saved:lastStatus.layout_revision||0,applied:lastStatus.mcu_layout_revision||0});if(!firmwareBusy&&!firmwareMessage)otaState.textContent=lastStatus.ota?.state||'';renderRecovery(lastStatus.recovery);renderStartup(lastStatus.startup);applyBrightnessData({settings:lastStatus.settings,request:lastStatus.settings_request,brightness:lastStatus.brightness});},load:loadLayout,enter:async()=>{if(!scene&&!loading)await loadLayout();},loadBrightness,loadPolicy,loadStartup,undo};
 })();
