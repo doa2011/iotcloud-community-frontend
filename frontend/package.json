@@ -8,7 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "node --test src/*.test.js && npm run test:device-exports",
-    "test:device-exports": "cd .. && node --test tests/test_device_exports.cjs tests/test_device_specialization.cjs tests/test_device_translations.cjs && WEB_TEST_MINIFIED=1 NODE_PATH=frontend/node_modules node --test tests/test_a1_fresh_air.cjs"
+    "test:device-exports": "cd .. && node --test tests/test_device_exports.cjs tests/test_device_specialization.cjs tests/test_device_translations.cjs && WEB_TEST_MINIFIED=1 NODE_PATH=frontend/node_modules node --test tests/test_a1_fresh_air.cjs && node --test DAIKIN/web/sense-pack.test.mjs"
   },
   "dependencies": {
     "html5-qrcode": "^2.3.8",
