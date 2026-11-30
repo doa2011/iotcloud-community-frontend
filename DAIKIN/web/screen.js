@@ -711,9 +711,14 @@ const sensePackFile=input('','file',{id:'screenSensePackFile',accept:'.pack,appl
 const sensePackState=h('p',{class:'help',id:'screenSensePackState',role:'status'});
 const sensePackInfo=h('p',{class:'help',id:'screenSensePackInfo'});
 const sensePackProgress=h('progress',{id:'screenSensePackProgress',max:100,value:0,hidden:true});
-let sensePackBusy=false;
+let sensePackBusy=false,sensePackLastStatus=null,sensePackNeedsRefresh=true;
 const sensePause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-function renderSensePack(){sensePackFile.disabled=sensePackBusy;sensePackInstall.disabled=sensePackBusy;sensePackRead.disabled=sensePackBusy;}
+function renderSensePack(){
+ sensePackFile.disabled=sensePackBusy;
+ sensePackInstall.disabled=sensePackBusy||sensePackNeedsRefresh||!sensePackLastStatus?.supported||
+  !!sensePackLastStatus.active||[1,2].includes(sensePackLastStatus.resource_state);
+ sensePackRead.disabled=sensePackBusy;
+}
 async function waitSenseReceipt(first,timeout=25000){
  let r=first;
  if(!r?.request||!r?.session)throw Error(t('screen.sense_receipt_changed'));
@@ -735,11 +740,11 @@ async function sensePackStatus(){
  return first.state==='pending'?waitSenseReceipt(first):first;
 }
 function renderSensePackStatus(r){
+ sensePackLastStatus=r;sensePackNeedsRefresh=false;
  const states=['idle','ready','occupied','io','timeout','invalid','transfer','scan'];
  sensePackState.textContent=t('screen.sense_pack_status',{state:states[r.resource_state]||'unknown',
   received:r.received||0,total:r.total||0,scanned:r.scanned||0});
- sensePackInstall.disabled=sensePackBusy||!r.supported||!!r.active||r.resource_state===1||r.resource_state===2;
- sensePackRead.disabled=sensePackBusy;
+ renderSensePack();
 }
 async function refreshSensePack(){
  const r=await sensePackStatus();
@@ -757,14 +762,16 @@ async function installSensePack(){
  try{
   let status=await sensePackStatus();
   if(!status.supported)throw Error(t('screen.sense_pack_unsupported'));
+  renderSensePackStatus(status);
   if(status.active)throw Error(t('screen.sense_pack_busy'));
   sensePackState.textContent=t('screen.sense_pack_scanning');sensePackProgress.value=0;
   status=await sensePackCommand('begin',{header:b64(bytes.subarray(0,16)),crc32:meta.crc32});
+  renderSensePackStatus(status);
   const scanUntil=Date.now()+320000;
   while(status.resource_state===7&&Date.now()<scanUntil){
    sensePackProgress.value=Math.min(15,Math.round((status.scanned||0)*15/0x100000));
    sensePackState.textContent=t('screen.sense_pack_scan_progress',{scanned:status.scanned||0,total:0x100000});
-   await sensePause(650);status=await sensePackStatus();
+   await sensePause(650);status=await sensePackStatus();renderSensePackStatus(status);
   }
   if(status.resource_state!==6)throw Error(status.resource_state===2?t('screen.sense_pack_occupied'):t('screen.sense_pack_scan_failed'));
   sensePackProgress.value=15;
@@ -779,9 +786,11 @@ async function installSensePack(){
   const committed=await sensePackCommand('commit');
   if(committed.resource_state!==1||committed.crc!==meta.crc32||committed.received!==bytes.length)
    throw Error(t('screen.sense_pack_commit_failed'));
+  renderSensePackStatus(committed);
   sensePackProgress.value=100;sensePackState.textContent=t('screen.sense_pack_done',{size:bytes.length,crc:meta.crc32.toString(16).padStart(8,'0')});
   sensePackFile.value='';
  }catch(error){
+  sensePackNeedsRefresh=true;renderSensePack();
   sensePackState.textContent=t('screen.sense_pack_failed',{message:error.message||String(error)});
   throw error;
  }finally{sensePackBusy=false;renderSensePack();}
