@@ -764,6 +764,7 @@ async function installSensePack(){
   if(!status.supported)throw Error(t('screen.sense_pack_unsupported'));
   renderSensePackStatus(status);
   if(status.active)throw Error(t('screen.sense_pack_busy'));
+  if(status.resource_state!==0)throw Error(t('screen.sense_pack_occupied'));
   sensePackState.textContent=t('screen.sense_pack_scanning');sensePackProgress.value=0;
   status=await sensePackCommand('begin',{header:b64(bytes.subarray(0,16)),crc32:meta.crc32});
   renderSensePackStatus(status);
@@ -795,9 +796,14 @@ async function installSensePack(){
   throw error;
  }finally{sensePackBusy=false;renderSensePack();}
 }
-const sensePackInstall=button('screen.sense_pack_install',installSensePack,{id:'screenSensePackInstall',disabled:true});
-// UI.run unconditionally enables its button in finally; reapply the installer policy afterwards.
-sensePackInstall.onclick=async()=>{if(sensePackInstall.disabled||sensePackBusy)return;try{await UI.run(sensePackInstall,installSensePack);}finally{renderSensePack();}};
+/* The installer owns its disabled state. Do not attach button()'s generic
+ * listener: h() uses addEventListener, so assigning onclick would add a second
+ * handler rather than replacing it. UI.run(null, ...) only handles feedback. */
+const sensePackInstall=h('button',{type:'button',class:'btn',i18n:'screen.sense_pack_install',id:'screenSensePackInstall',disabled:true,onclick:async()=>{
+ if(sensePackInstall.disabled||sensePackBusy)return;
+ sensePackInstall.disabled=true;sensePackInstall.setAttribute('aria-busy','true');
+ try{await run(null,installSensePack,null);}finally{renderSensePack();sensePackInstall.removeAttribute('aria-busy');}
+}});
 const sensePackRead=button('screen.sense_pack_read',async()=>{const r=await refreshSensePack();sensePackInfo.textContent=t('screen.sense_pack_read_ok',{session:r.session,request:r.request});},{id:'screenSensePackRead'});
 const sensePackSection=section('screen.sense_assets',h('p',{class:'help',i18n:'screen.sense_pack_help'}),
  fieldRow('screen.sense_pack_file',sensePackFile),h('div',{class:'row'},sensePackInstall,sensePackRead),
