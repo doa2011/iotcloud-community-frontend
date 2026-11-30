@@ -692,7 +692,7 @@ async function sensePreviewRequest(op,params={}){
  return r;
 }
 async function runSensePreview(op){
- if(previewBusy)return;previewBusy=true;clearTimeout(previewTimer);
+ if(previewBusy||senseBusy)return;previewBusy=true;clearTimeout(previewTimer);
  previewStart.disabled=previewStop.disabled=previewRead.disabled=true;
  try{
   let r=await sensePreviewRequest('get');
@@ -707,7 +707,107 @@ const previewStop=button('screen.sense_stop',()=>runSensePreview('stop'),{id:'sc
 const previewRead=button('screen.sense_read',()=>runSensePreview('get'),{id:'screenSensePreviewRead'});
 const previewPanel=h('div',{class:'stack',id:'screenSensePreviewPanel'},h('h3',{},t('screen.sense_preview')),h('p',{class:'help'},t('screen.sense_hint')),fieldRow('screen.sense_type',previewMode),h('div',{class:'row'},previewStart,previewStop,previewRead),previewState,previewDiag);
 
-const weather=section('screen.weather',button('screen.load',loadWeather),fieldRow('screen.enabled',weatherEnabled),fieldRow('screen.provider',provider),hostRow,keyRow,clearKeyRow,fieldRow('screen.latitude',lat),fieldRow('screen.longitude',lon),fieldRow('screen.location',place),fieldRow('screen.interval',interval),fieldRow('screen.verify_tls',verifyTls),h('div',{class:'row'},button('common.save',async()=>{const free=provider.value==='openmeteo',c={enabled:weatherEnabled.checked,provider:provider.value,latitude:Number(lat.value),longitude:Number(lon.value),label:place.value,interval:Number(interval.value),verify_tls:verifyTls.checked,clear_key:free||clearKey.checked};if(provider.value==='qweather')c.host=host.value;if(!free&&key.value)c.key=key.value;await command('screen.weather.set',c);await loadWeather();}),button('screen.refresh',async()=>{await command('screen.weather.refresh');await loadWeather();})),weatherState,previewPanel,h('p',{class:'help'},h('a',{href:'https://open-meteo.com/',target:'_blank',rel:'noopener'},'Open-Meteo · CC BY 4.0'),' · ',h('a',{href:'https://www.qweather.com/',target:'_blank',rel:'noopener'},'QWeather'),' · ',h('a',{href:'https://www.seniverse.com/',target:'_blank',rel:'noopener'},'Seniverse'),' · ',h('a',{href:'https://openweathermap.org/',target:'_blank',rel:'noopener'},'OpenWeather')));
+/* Validate every decoded sprite and the complete local file before asking
+ * the MCU to erase its dedicated resource bank. No MCU firmware OTA. */
+const senseFile=input('','file',{id:'screenSenseFile',accept:'.pack,.sense'}),
+ senseProgress=h('progress',{id:'screenSenseProgress',max:1,value:0,hidden:true}),
+ senseState=h('p',{class:'help',id:'screenSenseState',role:'status'});
+let senseBusy=false;
+function validateSensePack(data){
+ if(!(data instanceof Uint8Array)||data.length<36||data.length>0xff000)throw Error(t('screen.sense_pack_invalid'));
+ const v=new DataView(data.buffer,data.byteOffset,data.byteLength);
+ const count=v.getUint16(12,true);
+ if(txt(data,0,8)!=='IOTSNS01'||v.getUint32(8,true)!==data.length||v.getUint16(14,true)||count<1||count>120||16+count*20>data.length)throw Error(t('screen.sense_pack_invalid'));
+ let end=16+count*20,previous=0,decoded=0;
+ for(let n=0;n<count;n++){
+  const at=16+20*n,id=v.getUint16(at,true),w=v.getUint16(at+2,true),h=v.getUint16(at+4,true),codec=v.getUint16(at+6,true);
+  const offset=v.getUint32(at+8,true),len=v.getUint32(at+12,true),size=w*h*3;
+  if(id<=previous||id>120||!w||!h||w>480||h>480||offset!==end||!len||len>data.length-offset||codec>1)throw Error(t('screen.sense_pack_invalid'));
+  let raw=data.subarray(offset,offset+len);
+  if(codec===1){
+   if(len%4||len>=size)throw Error(t('screen.sense_pack_invalid'));
+   const out=new Uint8Array(size);let pos=0;
+   for(let j=0;j<len;j+=4){
+    const run=raw[j];if(!run||pos+run*3>size)throw Error(t('screen.sense_pack_invalid'));
+    for(let k=0;k<run;k++){out[pos++]=raw[j+1];out[pos++]=raw[j+2];out[pos++]=raw[j+3];}
+   }
+   if(pos!==size)throw Error(t('screen.sense_pack_invalid'));raw=out;
+  }
+  if(raw.length!==size||(crc(raw)>>>0)!==v.getUint32(at+16,true))throw Error(t('screen.sense_pack_invalid'));
+  previous=id;end=offset+len;decoded+=size;
+ }
+ if(end!==data.length)throw Error(t('screen.sense_pack_invalid'));
+ return {count,decoded,crc:crc(data)>>>0};
+}
+async function senseRequest(op,params={}){
+ if(UI.identityChanged)throw Error(t('screen.sense_receipt_changed'));
+ const first=await command('screen.sense.'+op,params);let r=first;
+ const deadline=Date.now()+25000;
+ while(r.state==='pending'&&Date.now()<deadline){
+  await pause(100);r=await command('screen.sense.receipt.get');
+  if(r.request!==first.request||r.session!==first.session||UI.identityChanged)throw Error(t('screen.sense_receipt_changed'));
+ }
+ if(!r.supported||r.state!=='complete'||r.code!==0)throw Error(t('screen.sense_install_failed')+' · '+(r.state||'?'));
+ return r;
+}
+function senseControls(){
+ senseUpload.disabled=senseBusy||previewBusy||!(lastStatus?.capabilities&1073741824);
+ senseFile.disabled=senseBusy;senseRead.disabled=senseBusy;senseCancel.disabled=senseBusy;
+}
+function showSenseInstall(r){
+ senseState.textContent=t('screen.sense_bank_status',{state:r.resource_state,bytes:r.received||0,crc:(r.crc>>>0).toString(16).padStart(8,'0')});
+}
+async function uploadSense(data){
+ if(senseBusy||previewBusy||appearanceBusy||firmwareBusy)return;
+ if(!(lastStatus?.capabilities&1073741824))throw Error(t('screen.sense_install_failed'));
+ const info=validateSensePack(data),sha=await g3Sha256(data);
+ if(!await UI.confirm({title:t('screen.sense_install'),body:t('screen.sense_replace_warning',{bytes:data.length,hash:sha}),ok:t('screen.sense_install')}))return;
+ if(senseBusy||previewBusy||appearanceBusy||firmwareBusy||UI.identityChanged)return;
+ senseBusy=true;clearTimeout(previewTimer);senseControls();
+ previewStart.disabled=previewStop.disabled=previewRead.disabled=true;
+ senseProgress.hidden=false;senseProgress.max=data.length;senseProgress.value=0;
+ try{
+  let r=await senseRequest('get');
+  if(r.active)throw Error(t('screen.sense_active'));
+  const session=r.session;
+  r=await senseRequest('begin',{header:b64(data.subarray(0,16)),crc32:info.crc,replace:1});
+  const deadline=Date.now()+620000;
+  while(r.resource_state===7){
+   if(r.session!==session||Date.now()>deadline)throw Error(t('screen.sense_install_failed'));
+   senseState.textContent=t('screen.sense_preparing',{bytes:r.scanned||0});
+   await pause(650);r=await senseRequest('get');
+  }
+  if(r.session!==session||r.resource_state!==6||!r.active||r.received!==16)throw Error(t('screen.sense_install_failed')+' · '+r.resource_state);
+  for(let offset=16;offset<data.length;offset+=512){
+   const chunk=data.subarray(offset,Math.min(offset+512,data.length));
+   r=await senseRequest('chunk',{offset,bytes:b64(chunk)});
+   if(r.session!==session||r.received!==offset+chunk.length||r.resource_state!==6)throw Error(t('screen.sense_receipt_changed'));
+   senseProgress.value=r.received;
+   senseState.textContent=t('screen.sense_uploading',{bytes:r.received,total:data.length});
+  }
+  r=await senseRequest('commit');
+  if(r.session!==session||r.resource_state!==1||(r.crc>>>0)!==info.crc||r.received!==data.length)throw Error(t('screen.sense_install_failed'));
+  senseProgress.value=data.length;senseState.textContent=t('screen.sense_installed',{count:info.count,hash:sha});
+ }catch(e){
+  // A timeout is uncertain. Do not automatically repeat or cancel a mutation.
+  senseState.textContent=e.message;throw e;
+ }finally{
+  senseBusy=false;senseControls();previewStart.disabled=previewStop.disabled=previewRead.disabled=false;
+ }
+}
+const senseUpload=button('screen.sense_install',async()=>{
+ const file=senseFile.files?.[0];
+ if(!file||file.size<36||file.size>0xff000)throw Error(t('screen.sense_pack_invalid'));
+ await uploadSense(new Uint8Array(await file.arrayBuffer()));
+},{id:'screenSenseUpload',disabled:true});
+const senseRead=button('screen.sense_read',async()=>showSenseInstall(await senseRequest('get')),{id:'screenSenseRead'});
+const senseCancel=button('screen.sense_cancel',async()=>{
+ if(await UI.confirm({title:t('screen.sense_cancel'),body:t('screen.sense_cancel_warning'),ok:t('screen.sense_cancel')}))showSenseInstall(await senseRequest('cancel'));
+},{id:'screenSenseCancel'});
+const sensePanel=h('div',{class:'stack',id:'screenSenseResourcePanel'},
+ h('h3',{i18n:'screen.sense_resource_title'}),h('p',{class:'help',i18n:'screen.sense_resource_help'}),
+ senseFile,h('div',{class:'row'},senseUpload,senseRead,senseCancel),senseProgress,senseState);
+const weather=section('screen.weather',button('screen.load',loadWeather),fieldRow('screen.enabled',weatherEnabled),fieldRow('screen.provider',provider),hostRow,keyRow,clearKeyRow,fieldRow('screen.latitude',lat),fieldRow('screen.longitude',lon),fieldRow('screen.location',place),fieldRow('screen.interval',interval),fieldRow('screen.verify_tls',verifyTls),h('div',{class:'row'},button('common.save',async()=>{const free=provider.value==='openmeteo',c={enabled:weatherEnabled.checked,provider:provider.value,latitude:Number(lat.value),longitude:Number(lon.value),label:place.value,interval:Number(interval.value),verify_tls:verifyTls.checked,clear_key:free||clearKey.checked};if(provider.value==='qweather')c.host=host.value;if(!free&&key.value)c.key=key.value;await command('screen.weather.set',c);await loadWeather();}),button('screen.refresh',async()=>{await command('screen.weather.refresh');await loadWeather();})),weatherState,sensePanel,previewPanel,h('p',{class:'help'},h('a',{href:'https://open-meteo.com/',target:'_blank',rel:'noopener'},'Open-Meteo · CC BY 4.0'),' · ',h('a',{href:'https://www.qweather.com/',target:'_blank',rel:'noopener'},'QWeather'),' · ',h('a',{href:'https://www.seniverse.com/',target:'_blank',rel:'noopener'},'Seniverse'),' · ',h('a',{href:'https://openweathermap.org/',target:'_blank',rel:'noopener'},'OpenWeather')));
 const file=input('','file',{accept:'.bin',id:'screenFirmwareFile'}),otaState=h('p',{class:'help',id:'screenOtaState',role:'status'});
 const uploadHash=h('p',{class:'help',id:'screenUploadHash'});
 let firmwareBusy=false,firmwareMessage=false;
@@ -1151,6 +1251,13 @@ function customUpdatePanel(){
       busy=true;try{await installFirmware(async()=>{const bytes=await g3VerifiedAsset(a);if(token!==generation||UI.identityChanged)throw Error('Update selection changed');return {bytes,sha256:a.sha256};});}finally{busy=false;}
      });controls.append(install);
     }
+    if(kind==='sense'){
+     const install=h('button',{class:'btn',type:'button'},tr('Install Sense pack','安装 Sense 资源包'));
+     install.onclick=()=>UI.run(install,async()=>{
+      if(busy||token!==generation||UI.identityChanged)return;
+      busy=true;try{const bytes=await g3VerifiedAsset(a);if(token!==generation||UI.identityChanged)throw Error('Update selection changed');await uploadSense(bytes);state.textContent=senseState.textContent;}finally{busy=false;}
+     });controls.append(install);
+    }
     if(kind==='esp32'&&a.format==='signed'&&!same){
      const install=h('button',{class:'btn',type:'button'},tr('Install signed ESP32','安装签名 ESP32'));
      install.onclick=()=>UI.run(install,async()=>{
@@ -1174,5 +1281,5 @@ function customUpdatePanel(){
  return {el:panel,status(s){current=s;panel.hidden=s.hardware_model!=='BRY88BBA15G';}};
 }
 
-window.ScreenUI={customUpdatePanel,customManifest:g3Manifest,customManifestUrl:g3ManifestUrl,customSha256:g3Sha256,status(s){root.hidden=s.hardware_model!=='BRY88BBA15G';if(root.hidden)return;deviceKey=s.device_id||s.id||deviceKey;const capsBefore=lastStatus?.capabilities;lastStatus=s.screen||{};previewPanel.hidden=!(lastStatus.capabilities&1073741824);renderLayoutRecovery();if(!remotePageBusy)remotePageData=lastStatus.page;renderRemotePage();if(!diagBusy)diagStart.disabled=diagRead.disabled=!(lastStatus.capabilities&524288);pushSection.hidden=cameraSection.hidden=!(lastStatus.capabilities&4194304);albumSection.hidden=!(lastStatus.capabilities&4194304);const albumTab=document.querySelector("#screenTab_album");if(albumTab)albumTab.hidden=albumSection.hidden;linkSection.hidden=!(lastStatus.capabilities&16777216);pushSource.hidden=!(lastStatus.capabilities&33554432);addType.querySelector('option[value="8"]').disabled=!(lastStatus.capabilities&8388608);if(capsBefore!==lastStatus.capabilities){componentForm();renderAppearance();}fontUpload.disabled=appearanceBusy||!(lastStatus.capabilities&16384);if(appearanceSection.hidden===appearanceSupported())renderAppearance();moduleData=lastStatus.module;renderModule();renderCalibration(lastStatus.calibration);if(policyPending&&!policyDirty&&lastStatus.display?.applied_revision===policyPending){policyState.textContent=t('screen.policy_applied',{revision:policyPending});policyPending=0;}info.textContent=t(lastStatus.extension_supported?'screen.extension':'screen.factory')+' · '+t('screen.revisions',{saved:lastStatus.layout_revision||0,applied:lastStatus.mcu_layout_revision||0});if(!firmwareBusy&&!firmwareMessage)otaState.textContent=lastStatus.ota?.state||'';renderRecovery(lastStatus.recovery);renderStartup(lastStatus.startup);applyBrightnessData({settings:lastStatus.settings,request:lastStatus.settings_request,brightness:lastStatus.brightness});},load:loadLayout,enter:async()=>{if(!scene&&!loading)await loadLayout();},loadBrightness,loadPolicy,loadStartup,undo};
+window.ScreenUI={uploadSense,validateSensePack,customUpdatePanel,customManifest:g3Manifest,customManifestUrl:g3ManifestUrl,customSha256:g3Sha256,status(s){root.hidden=s.hardware_model!=='BRY88BBA15G';if(root.hidden)return;deviceKey=s.device_id||s.id||deviceKey;const capsBefore=lastStatus?.capabilities;lastStatus=s.screen||{};sensePanel.hidden=previewPanel.hidden=!(lastStatus.capabilities&1073741824);senseControls();renderLayoutRecovery();if(!remotePageBusy)remotePageData=lastStatus.page;renderRemotePage();if(!diagBusy)diagStart.disabled=diagRead.disabled=!(lastStatus.capabilities&524288);pushSection.hidden=cameraSection.hidden=!(lastStatus.capabilities&4194304);albumSection.hidden=!(lastStatus.capabilities&4194304);const albumTab=document.querySelector("#screenTab_album");if(albumTab)albumTab.hidden=albumSection.hidden;linkSection.hidden=!(lastStatus.capabilities&16777216);pushSource.hidden=!(lastStatus.capabilities&33554432);addType.querySelector('option[value="8"]').disabled=!(lastStatus.capabilities&8388608);if(capsBefore!==lastStatus.capabilities){componentForm();renderAppearance();}fontUpload.disabled=appearanceBusy||!(lastStatus.capabilities&16384);if(appearanceSection.hidden===appearanceSupported())renderAppearance();moduleData=lastStatus.module;renderModule();renderCalibration(lastStatus.calibration);if(policyPending&&!policyDirty&&lastStatus.display?.applied_revision===policyPending){policyState.textContent=t('screen.policy_applied',{revision:policyPending});policyPending=0;}info.textContent=t(lastStatus.extension_supported?'screen.extension':'screen.factory')+' · '+t('screen.revisions',{saved:lastStatus.layout_revision||0,applied:lastStatus.mcu_layout_revision||0});if(!firmwareBusy&&!firmwareMessage)otaState.textContent=lastStatus.ota?.state||'';renderRecovery(lastStatus.recovery);renderStartup(lastStatus.startup);applyBrightnessData({settings:lastStatus.settings,request:lastStatus.settings_request,brightness:lastStatus.brightness});},load:loadLayout,enter:async()=>{if(!scene&&!loading)await loadLayout();},loadBrightness,loadPolicy,loadStartup,undo};
 })();

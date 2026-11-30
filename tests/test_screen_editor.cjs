@@ -27,7 +27,7 @@ const firmwarePreset=()=>({schema:3,revision:1,
    {id:15,page:4,type:7,binding:0,x:0,y:0,w:4,h:6,source:0,title:'提醒事项',unit:''},
    {id:16,page:5,type:2,binding:6,x:0,y:0,w:4,h:6,source:0,title:'外部数据',unit:''}
   ].map(it=>({...it,hours:24,series_count:1,text:''}))});
- const writes=[];let preview=0;let staged,meta;let ap=w.ScreenAppearance.defaults(),rejectAppearance=false;
+ const writes=[];let preview=0;let staged,meta;let sense={supported:true,session:9,request:0,state:'complete',code:0,resource_state:1,active:false,received:0,crc:0};let ap=w.ScreenAppearance.defaults(),rejectAppearance=false;
  const brightness={settings:{display:{luminance:60,data_type:1,power_screen_time:2,battery_screen_time:1}},saved_settings:{},snapshot_age_ms:0,request:{token:'',code:-1,state:'idle'},brightness:{available:true,supported:true,requested_percent:60,ceiling_percent:10,applied_percent:10,asleep:false}};
  let rejectBrightness=false;let policy={supported:true,page_policy_supported:!!(capabilities&268435456),home_page_id:0,page_overrides:[],revision:1,applied_revision:1,max_plans:8,ceiling:40,external_minutes:2,battery_minutes:1,idle_brightness:0,idle_page:255,plans:[]};
  w.command=async(action,params={})=>{
@@ -53,6 +53,12 @@ const firmwarePreset=()=>({schema:3,revision:1,
    if(action.endsWith('.start'))preview=params.mode;
    if(action.endsWith('.stop'))preview=0;
    return {supported:true,state:'complete',code:0,session:1,request:2,mode:preview,remaining_ms:preview?60000:0,bank_state:3,entries:120,cache_bytes:1000,cache_capacity:16384,hits:10,misses:2,errors:0,draw_calls:20,tracks:preview?3:0};
+  }
+  if(action.startsWith('screen.sense.')){
+   if(action==='screen.sense.begin'){assert.equal(params.replace,1);sense={...sense,active:true,resource_state:6,received:16,crc:params.crc32};}
+   if(action==='screen.sense.chunk'){assert.equal(params.offset,sense.received);sense.received+=Buffer.from(params.bytes,'base64').length;}
+   if(action==='screen.sense.commit')sense={...sense,active:false,resource_state:1};
+   return {...sense,request:++sense.request};
   }
   if(action==='screen.weather.get')return {config:{provider:'qweather',host:'test.qweatherapi.com',enabled:true,key_set:true,latitude:31.2,longitude:121.4,label:'Shanghai',interval:900}};
   return {};
@@ -585,5 +591,20 @@ test('Sense preview selects cloudy weather, reports diagnostics and restores rea
   assert.ok(writes.some(x=>x.action==='screen.sense.preview.stop'));
   assert.match(d.querySelector('#screenSensePreviewState').textContent,/inactive/i);
   assert.ok(!writes.some(x=>x.action==='screen.weather.set'));
+ }finally{dom.window.close();}
+});
+
+test('Sense replacement validates the whole pack before erase and checks commit',async()=>{
+ const {dom,w,writes}=fixture({capabilities:1073741824});try{
+  const b=Buffer.alloc(39);b.write('IOTSNS01');b.writeUInt32LE(39,8);b.writeUInt16LE(1,12);
+  b.writeUInt16LE(77,16);b.writeUInt16LE(1,18);b.writeUInt16LE(1,20);b.writeUInt32LE(36,24);b.writeUInt32LE(3,28);
+  b[38]=255;b.writeUInt32LE(w.ScreenLayout.crc(b.subarray(36))>>>0,32);
+  const data=new w.Uint8Array(b);assert.equal(w.ScreenUI.validateSensePack(data).count,1);
+  const bad=data.slice();bad[38]^=1;
+  await assert.rejects(w.ScreenUI.uploadSense(bad),/invalid sense pack/i);
+  assert.equal(writes.filter(x=>x.action==='screen.sense.begin').length,0);
+  await w.ScreenUI.uploadSense(data);
+  assert.deepEqual(writes.filter(x=>x.action.startsWith('screen.sense.')).map(x=>x.action),['screen.sense.get','screen.sense.begin','screen.sense.chunk','screen.sense.commit']);
+  assert.match(w.document.querySelector('#screenSenseState').textContent,/Installed 1 resources/);
  }finally{dom.window.close();}
 });
