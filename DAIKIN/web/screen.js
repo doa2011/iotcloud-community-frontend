@@ -459,7 +459,7 @@ async function loadLayout(skipLocalDraft=false){
   appearanceDirty=false;
   page=0;selected=null;dirty=false;history=[];draft.textContent='';const saved=skipLocalDraft?null:localDraft();
   if(saved&&saved.base===baseRevision){scene=saved.scene;dirty=crc(encode(scene))!==crc(data);if(appearanceSupported()&&saved.appearance&&saved.appearanceBase===appearanceBase){appearance=saved.appearance;appearanceDirty=crc(A.encode(appearance))!==savedAppearanceCrc;}draft.textContent=t('screen.local_restored');}else if(saved)draft.textContent=t('screen.local_changed');else if(skipLocalDraft){try{localStorage.removeItem(layoutKey());}catch{}storeDraft();draft.textContent=t('screen.layout_reloaded');}draw();renderLayoutRecovery();
- }finally{loading=false;}
+ }finally{loading=false;renderLayoutRecovery();}
 }
 function addItem(type){
  if(type===8&&!(lastStatus?.capabilities&8388608))throw Error(t('screen.media_upgrade'));
