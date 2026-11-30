@@ -1,0 +1,40 @@
+name: Sense HD exact frontend candidate
+on:
+  push:
+    branches: ['ci/sense-hd-package-20261201']
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: d664928d2ef9d4967a2a284e3d1c0a33df933814
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python3 -m pip install -r requirements-build.txt
+      - run: npm ci --prefix frontend
+      - name: Validate Sense upload and preview
+        env:
+          NODE_PATH: frontend/node_modules
+        run: node --test --test-name-pattern='Sense replacement|Sense preview' tests/test_screen_editor.cjs
+      - name: Build exact locked frontend
+        run: |
+          python3 tools/build_release.py
+          cat build/frontend.lock.json
+          sha256sum build/frontend.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frontend-release
+          path: |
+            build/frontend.tar.gz
+            build/frontend.lock.json
+            build/SHA256SUMS
