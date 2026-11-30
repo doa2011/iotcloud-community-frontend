@@ -796,6 +796,8 @@ async function installSensePack(){
  }finally{sensePackBusy=false;renderSensePack();}
 }
 const sensePackInstall=button('screen.sense_pack_install',installSensePack,{id:'screenSensePackInstall',disabled:true});
+// UI.run unconditionally enables its button in finally; reapply the installer policy afterwards.
+sensePackInstall.onclick=async()=>{if(sensePackInstall.disabled||sensePackBusy)return;try{await UI.run(sensePackInstall,installSensePack);}finally{renderSensePack();}};
 const sensePackRead=button('screen.sense_pack_read',async()=>{const r=await refreshSensePack();sensePackInfo.textContent=t('screen.sense_pack_read_ok',{session:r.session,request:r.request});},{id:'screenSensePackRead'});
 const sensePackSection=section('screen.sense_assets',h('p',{class:'help',i18n:'screen.sense_pack_help'}),
  fieldRow('screen.sense_pack_file',sensePackFile),h('div',{class:'row'},sensePackInstall,sensePackRead),
