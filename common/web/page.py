@@ -17,7 +17,7 @@ def render_page(path, *, minify=False, screen=True):
     text = path.read_text()
     # The product page lists its own fragments; a name resolves to common/web
     # first and to the product's web directory second.
-    for name in ("style.css", "i18n.js", "service.js", "provision.js", "diagnostics-schema.js", "ui.js", "automation.js", "sensor.js", "display-format.js", "display.js", "display-profile.js", "screen-appearance.js", "screen-layout.js", "screen.js", "page.js"):
+    for name in ("style.css", "i18n.js", "service.js", "provision.js", "diagnostics-schema.js", "ui.js", "automation.js", "sensor.js", "display-format.js", "display.js", "display-profile.js", "screen-appearance.js", "screen-layout.js", "sense-pack.js", "screen.js", "page.js"):
         if "@include " + name not in text:
             continue
         content = '' if not screen and name in ('screen-appearance.js', 'screen-layout.js', 'screen.js') else _source(path, name)
