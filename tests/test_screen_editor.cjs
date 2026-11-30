@@ -27,7 +27,7 @@ const firmwarePreset=()=>({schema:3,revision:1,
    {id:15,page:4,type:7,binding:0,x:0,y:0,w:4,h:6,source:0,title:'提醒事项',unit:''},
    {id:16,page:5,type:2,binding:6,x:0,y:0,w:4,h:6,source:0,title:'外部数据',unit:''}
   ].map(it=>({...it,hours:24,series_count:1,text:''}))});
- const writes=[];let staged,meta;let ap=w.ScreenAppearance.defaults(),rejectAppearance=false;
+ const writes=[];let preview=0;let staged,meta;let ap=w.ScreenAppearance.defaults(),rejectAppearance=false;
  const brightness={settings:{display:{luminance:60,data_type:1,power_screen_time:2,battery_screen_time:1}},saved_settings:{},snapshot_age_ms:0,request:{token:'',code:-1,state:'idle'},brightness:{available:true,supported:true,requested_percent:60,ceiling_percent:10,applied_percent:10,asleep:false}};
  let rejectBrightness=false;let policy={supported:true,page_policy_supported:!!(capabilities&268435456),home_page_id:0,page_overrides:[],revision:1,applied_revision:1,max_plans:8,ceiling:40,external_minutes:2,battery_minutes:1,idle_brightness:0,idle_page:255,plans:[]};
  w.command=async(action,params={})=>{
@@ -49,6 +49,11 @@ const firmwarePreset=()=>({schema:3,revision:1,
   if(action==='screen.layout.chunk'){Buffer.from(params.bytes,'base64').copy(staged,params.offset);return {};}
   if(action==='screen.layout.commit'){assert.equal(w.ScreenLayout.crc(staged),meta.crc);current=staged;return {revision:meta.revision};}
   if(action==='screen.reminders.get')return {timezone:480,wake:2,rules:[],notices:[]};
+  if(action.startsWith('screen.sense.preview.')){
+   if(action.endsWith('.start'))preview=params.mode;
+   if(action.endsWith('.stop'))preview=0;
+   return {supported:true,state:'complete',code:0,session:1,request:2,mode:preview,remaining_ms:preview?60000:0,bank_state:3,entries:120,cache_bytes:1000,cache_capacity:16384,hits:10,misses:2,errors:0,draw_calls:20,tracks:preview?3:0};
+  }
   if(action==='screen.weather.get')return {config:{provider:'qweather',host:'test.qweatherapi.com',enabled:true,key_set:true,latitude:31.2,longitude:121.4,label:'Shanghai',interval:900}};
   return {};
  };
@@ -567,4 +572,18 @@ test('home and per-page standby bind stable page IDs, preserve inheritance and g
   assert.equal(d.getElementById('screenPolicyHome').value,'0');
  }finally{dom.window.close();}
  const legacy=fixture();try{await legacy.w.ScreenUI.load();await legacy.w.ScreenUI.loadPolicy();assert.equal(legacy.w.document.getElementById('screenPolicyHome').disabled,true);legacy.click('#screenPolicySave');await legacy.flush();assert.equal('home_page_id' in legacy.writes.findLast(x=>x.action==='screen.display.set').params,false);}finally{legacy.dom.window.close();}
+});
+
+test('Sense preview selects cloudy weather, reports diagnostics and restores real weather',async()=>{
+ const {dom,w,writes,flush,click}=fixture({capabilities:1073741824});try{
+  const d=w.document;d.querySelector('#screenSensePreviewMode').value='3';
+  click('#screenSensePreviewStart');await flush();
+  assert.deepEqual(writes.find(x=>x.action==='screen.sense.preview.start').params,{mode:3});
+  assert.match(d.querySelector('#screenSensePreviewState').textContent,/60/);
+  assert.match(d.querySelector('#screenSensePreviewDiag').textContent,/120/);
+  click('#screenSensePreviewStop');await flush();
+  assert.ok(writes.some(x=>x.action==='screen.sense.preview.stop'));
+  assert.match(d.querySelector('#screenSensePreviewState').textContent,/inactive/i);
+  assert.ok(!writes.some(x=>x.action==='screen.weather.set'));
+ }finally{dom.window.close();}
 });
