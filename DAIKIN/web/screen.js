@@ -716,7 +716,7 @@ const sensePause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 function renderSensePack(){
  sensePackFile.disabled=sensePackBusy;
  sensePackInstall.disabled=sensePackBusy||sensePackNeedsRefresh||!sensePackLastStatus?.supported||
-  !!sensePackLastStatus.active||[1,2].includes(sensePackLastStatus.resource_state);
+  !!sensePackLastStatus.active||sensePackLastStatus.resource_state!==0;
  sensePackRead.disabled=sensePackBusy;
 }
 async function waitSenseReceipt(first,timeout=25000){
