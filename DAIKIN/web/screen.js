@@ -707,6 +707,90 @@ const previewStop=button('screen.sense_stop',()=>runSensePreview('stop'),{id:'sc
 const previewRead=button('screen.sense_read',()=>runSensePreview('get'),{id:'screenSensePreviewRead'});
 const previewPanel=h('div',{class:'stack',id:'screenSensePreviewPanel'},h('h3',{},t('screen.sense_preview')),h('p',{class:'help'},t('screen.sense_hint')),fieldRow('screen.sense_type',previewMode),h('div',{class:'row'},previewStart,previewStop,previewRead),previewState,previewDiag);
 
+const sensePackFile=input('','file',{id:'screenSensePackFile',accept:'.pack,application/octet-stream'});
+const sensePackState=h('p',{class:'help',id:'screenSensePackState',role:'status'});
+const sensePackInfo=h('p',{class:'help',id:'screenSensePackInfo'});
+const sensePackProgress=h('progress',{id:'screenSensePackProgress',max:100,value:0,hidden:true});
+let sensePackBusy=false;
+const sensePause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+function renderSensePack(){sensePackFile.disabled=sensePackBusy;sensePackInstall.disabled=sensePackBusy;sensePackRead.disabled=sensePackBusy;}
+async function waitSenseReceipt(first,timeout=25000){
+ let r=first;
+ if(!r?.request||!r?.session)throw Error(t('screen.sense_receipt_changed'));
+ const until=Date.now()+timeout;
+ while(r.state==='pending'&&Date.now()<until){
+  await sensePause(120);r=await command('screen.sense.receipt.get');
+  if(r.request!==first.request||r.session!==first.session)throw Error(t('screen.sense_receipt_changed'));
+ }
+ if(r.request!==first.request||r.session!==first.session)throw Error(t('screen.sense_receipt_changed'));
+ if(r.state!=='complete'||r.code!==0)throw Error(t('screen.sense_not_confirmed')+' · '+(r.state||'unknown'));
+ return r;
+}
+async function sensePackCommand(op,params={}){
+ const first=await command('screen.sense.'+op,params);
+ return waitSenseReceipt(first);
+}
+async function sensePackStatus(){
+ const first=await command('screen.sense.get');
+ return first.state==='pending'?waitSenseReceipt(first):first;
+}
+function renderSensePackStatus(r){
+ const states=['idle','ready','occupied','io','timeout','invalid','transfer','scan'];
+ sensePackState.textContent=t('screen.sense_pack_status',{state:states[r.resource_state]||'unknown',
+  received:r.received||0,total:r.total||0,scanned:r.scanned||0});
+ sensePackInstall.disabled=sensePackBusy||!r.supported||!!r.active;
+ sensePackRead.disabled=sensePackBusy;
+}
+async function refreshSensePack(){
+ const r=await sensePackStatus();
+ if(!r.supported)throw Error(t('screen.sense_pack_unsupported'));
+ renderSensePackStatus(r);return r;
+}
+async function installSensePack(){
+ if(sensePackBusy)return;
+ const file=sensePackFile.files?.[0];if(!file)throw Error(t('screen.sense_pack_choose'));
+ const bytes=new Uint8Array(await file.arrayBuffer()),meta=window.SensePack?.validate(bytes);
+ if(!meta)throw Error(t('screen.sense_pack_unsupported'));
+ sensePackInfo.textContent=t('screen.sense_pack_valid',{entries:meta.entries,size:meta.size,crc:meta.crc32.toString(16).padStart(8,'0')});
+ if(!await UI.confirm({title:t('screen.sense_pack_install'),body:t('screen.sense_pack_install_confirm'),ok:t('screen.sense_pack_install')}))return;
+ sensePackBusy=true;sensePackProgress.hidden=false;sensePackProgress.max=100;sensePackProgress.value=0;renderSensePack();
+ try{
+  let status=await sensePackStatus();
+  if(!status.supported)throw Error(t('screen.sense_pack_unsupported'));
+  if(status.active)throw Error(t('screen.sense_pack_busy'));
+  sensePackState.textContent=t('screen.sense_pack_scanning');sensePackProgress.value=0;
+  status=await sensePackCommand('begin',{header:b64(bytes.subarray(0,16)),crc32:meta.crc32});
+  const scanUntil=Date.now()+320000;
+  while(status.resource_state===7&&Date.now()<scanUntil){
+   sensePackProgress.value=Math.min(15,Math.round((status.scanned||0)*15/0x100000));
+   sensePackState.textContent=t('screen.sense_pack_scan_progress',{scanned:status.scanned||0,total:0x100000});
+   await sensePause(650);status=await sensePackStatus();
+  }
+  if(status.resource_state!==6)throw Error(status.resource_state===2?t('screen.sense_pack_occupied'):t('screen.sense_pack_scan_failed'));
+  sensePackProgress.value=15;
+  for(let offset=16;offset<bytes.length;offset+=512){
+   const chunk=bytes.subarray(offset,Math.min(bytes.length,offset+512));
+   const receipt=await sensePackCommand('chunk',{offset,bytes:b64(chunk)});
+   const expected=offset+chunk.length;
+   if(receipt.received!==expected)throw Error(t('screen.sense_pack_receipt_mismatch'));
+   sensePackProgress.value=15+Math.round((expected-16)*80/(bytes.length-16));
+   sensePackState.textContent=t('screen.sense_pack_upload_progress',{loaded:expected,total:bytes.length});
+  }
+  const committed=await sensePackCommand('commit');
+  if(committed.resource_state!==1||committed.crc!==meta.crc32||committed.received!==bytes.length)
+   throw Error(t('screen.sense_pack_commit_failed'));
+  sensePackProgress.value=100;sensePackState.textContent=t('screen.sense_pack_done',{size:bytes.length,crc:meta.crc32.toString(16).padStart(8,'0')});
+  sensePackFile.value='';
+ }catch(error){
+  sensePackState.textContent=t('screen.sense_pack_failed',{message:error.message||String(error)});
+  throw error;
+ }finally{sensePackBusy=false;renderSensePack();}
+}
+const sensePackInstall=button('screen.sense_pack_install',installSensePack,{id:'screenSensePackInstall',disabled:true});
+const sensePackRead=button('screen.sense_pack_read',async()=>{const r=await refreshSensePack();sensePackInfo.textContent=t('screen.sense_pack_read_ok',{session:r.session,request:r.request});},{id:'screenSensePackRead',disabled:true});
+const sensePackSection=section('screen.sense_assets',h('p',{class:'help',i18n:'screen.sense_pack_help'}),
+ fieldRow('screen.sense_pack_file',sensePackFile),h('div',{class:'row'},sensePackInstall,sensePackRead),
+ sensePackProgress,sensePackInfo,sensePackState);sensePackSection.id='screenSenseAssets';
 const weather=section('screen.weather',button('screen.load',loadWeather),fieldRow('screen.enabled',weatherEnabled),fieldRow('screen.provider',provider),hostRow,keyRow,clearKeyRow,fieldRow('screen.latitude',lat),fieldRow('screen.longitude',lon),fieldRow('screen.location',place),fieldRow('screen.interval',interval),fieldRow('screen.verify_tls',verifyTls),h('div',{class:'row'},button('common.save',async()=>{const free=provider.value==='openmeteo',c={enabled:weatherEnabled.checked,provider:provider.value,latitude:Number(lat.value),longitude:Number(lon.value),label:place.value,interval:Number(interval.value),verify_tls:verifyTls.checked,clear_key:free||clearKey.checked};if(provider.value==='qweather')c.host=host.value;if(!free&&key.value)c.key=key.value;await command('screen.weather.set',c);await loadWeather();}),button('screen.refresh',async()=>{await command('screen.weather.refresh');await loadWeather();})),weatherState,previewPanel,h('p',{class:'help'},h('a',{href:'https://open-meteo.com/',target:'_blank',rel:'noopener'},'Open-Meteo · CC BY 4.0'),' · ',h('a',{href:'https://www.qweather.com/',target:'_blank',rel:'noopener'},'QWeather'),' · ',h('a',{href:'https://www.seniverse.com/',target:'_blank',rel:'noopener'},'Seniverse'),' · ',h('a',{href:'https://openweathermap.org/',target:'_blank',rel:'noopener'},'OpenWeather')));
 const file=input('','file',{accept:'.bin',id:'screenFirmwareFile'}),otaState=h('p',{class:'help',id:'screenOtaState',role:'status'});
 const uploadHash=h('p',{class:'help',id:'screenUploadHash'});
@@ -1036,7 +1120,7 @@ async function linkRefresh(load=false){const d=await command('screen.link.get');
 const linkSection=section('screen.link',h('p',{class:'help',i18n:'screen.link_help'}),fieldRow('screen.link_mode',linkMode),fieldRow('screen.link_rate',linkRate),fieldRow('screen.link_maximum',linkMaximum),fieldRow('screen.link_apply',linkApply),h('div',{class:'row'},button('screen.load',()=>linkRefresh(true),{id:'screenLinkLoad'}),button('common.save',async()=>{await command('screen.link.set',{mode:linkMode.value,rate:Number(linkRate.value),max_rate:Number(linkMaximum.value),apply_now:linkApply.checked});await linkRefresh();},{id:'screenLinkSave'})),linkState);linkSection.id='screenLink';
 layout.id='screenLayout';reminder.id='screenReminders';weather.id='screenWeather';ota.id='screenOta';
 const tabBar=h('div',{class:'screen-tabs',role:'tablist','aria-label':t('screen.title_main')}),tabPanels=h('div',{class:'screen-tab-panels'});
-const screenTabs={layout:[layout],appearance:[appearanceSection],display:[remotePageSection,languageSection,brightness,displayPolicy],album:[albumSection],services:[pushSection,cameraSection,weather,reminder,calibrationSection],resources:[onlineSection,recoverySection,fontSection,ota],advanced:[linkSection,moduleControl],diagnostics:[diagnosticSection,runtimeLogSection]};
+const screenTabs={layout:[layout],appearance:[appearanceSection],display:[remotePageSection,languageSection,brightness,displayPolicy],album:[albumSection],services:[pushSection,cameraSection,weather,reminder,calibrationSection],resources:[onlineSection,recoverySection,sensePackSection,fontSection,ota],advanced:[linkSection,moduleControl],diagnostics:[diagnosticSection,runtimeLogSection]};
 function showScreenTab(key,focus=false){
  for(const [k]of Object.entries(screenTabs)){const active=k===key,button=document.querySelector('#screenTab_'+k),panel=document.querySelector('#screenPanel_'+k);button.setAttribute('aria-selected',String(active));button.tabIndex=active?0:-1;panel.hidden=!active;if(active&&focus)button.focus();}
  // Load the persisted sleep policy automatically when its tab is opened.
@@ -1174,5 +1258,5 @@ function customUpdatePanel(){
  return {el:panel,status(s){current=s;panel.hidden=s.hardware_model!=='BRY88BBA15G';}};
 }
 
-window.ScreenUI={customUpdatePanel,customManifest:g3Manifest,customManifestUrl:g3ManifestUrl,customSha256:g3Sha256,status(s){root.hidden=s.hardware_model!=='BRY88BBA15G';if(root.hidden)return;deviceKey=s.device_id||s.id||deviceKey;const capsBefore=lastStatus?.capabilities;lastStatus=s.screen||{};previewPanel.hidden=!(lastStatus.capabilities&1073741824);renderLayoutRecovery();if(!remotePageBusy)remotePageData=lastStatus.page;renderRemotePage();if(!diagBusy)diagStart.disabled=diagRead.disabled=!(lastStatus.capabilities&524288);pushSection.hidden=cameraSection.hidden=!(lastStatus.capabilities&4194304);albumSection.hidden=!(lastStatus.capabilities&4194304);const albumTab=document.querySelector("#screenTab_album");if(albumTab)albumTab.hidden=albumSection.hidden;linkSection.hidden=!(lastStatus.capabilities&16777216);pushSource.hidden=!(lastStatus.capabilities&33554432);addType.querySelector('option[value="8"]').disabled=!(lastStatus.capabilities&8388608);if(capsBefore!==lastStatus.capabilities){componentForm();renderAppearance();}fontUpload.disabled=appearanceBusy||!(lastStatus.capabilities&16384);if(appearanceSection.hidden===appearanceSupported())renderAppearance();moduleData=lastStatus.module;renderModule();renderCalibration(lastStatus.calibration);if(policyPending&&!policyDirty&&lastStatus.display?.applied_revision===policyPending){policyState.textContent=t('screen.policy_applied',{revision:policyPending});policyPending=0;}info.textContent=t(lastStatus.extension_supported?'screen.extension':'screen.factory')+' · '+t('screen.revisions',{saved:lastStatus.layout_revision||0,applied:lastStatus.mcu_layout_revision||0});if(!firmwareBusy&&!firmwareMessage)otaState.textContent=lastStatus.ota?.state||'';renderRecovery(lastStatus.recovery);renderStartup(lastStatus.startup);applyBrightnessData({settings:lastStatus.settings,request:lastStatus.settings_request,brightness:lastStatus.brightness});},load:loadLayout,enter:async()=>{if(!scene&&!loading)await loadLayout();},loadBrightness,loadPolicy,loadStartup,undo};
+window.ScreenUI={customUpdatePanel,customManifest:g3Manifest,customManifestUrl:g3ManifestUrl,customSha256:g3Sha256,status(s){root.hidden=s.hardware_model!=='BRY88BBA15G';if(root.hidden)return;deviceKey=s.device_id||s.id||deviceKey;const capsBefore=lastStatus?.capabilities;lastStatus=s.screen||{};previewPanel.hidden=!(lastStatus.capabilities&1073741824);sensePackSection.hidden=!(lastStatus.capabilities&1073741824);renderLayoutRecovery();if(!remotePageBusy)remotePageData=lastStatus.page;renderRemotePage();if(!diagBusy)diagStart.disabled=diagRead.disabled=!(lastStatus.capabilities&524288);pushSection.hidden=cameraSection.hidden=!(lastStatus.capabilities&4194304);albumSection.hidden=!(lastStatus.capabilities&4194304);const albumTab=document.querySelector("#screenTab_album");if(albumTab)albumTab.hidden=albumSection.hidden;linkSection.hidden=!(lastStatus.capabilities&16777216);pushSource.hidden=!(lastStatus.capabilities&33554432);addType.querySelector('option[value="8"]').disabled=!(lastStatus.capabilities&8388608);if(capsBefore!==lastStatus.capabilities){componentForm();renderAppearance();}fontUpload.disabled=appearanceBusy||!(lastStatus.capabilities&16384);if(appearanceSection.hidden===appearanceSupported())renderAppearance();moduleData=lastStatus.module;renderModule();renderCalibration(lastStatus.calibration);if(policyPending&&!policyDirty&&lastStatus.display?.applied_revision===policyPending){policyState.textContent=t('screen.policy_applied',{revision:policyPending});policyPending=0;}info.textContent=t(lastStatus.extension_supported?'screen.extension':'screen.factory')+' · '+t('screen.revisions',{saved:lastStatus.layout_revision||0,applied:lastStatus.mcu_layout_revision||0});if(!firmwareBusy&&!firmwareMessage)otaState.textContent=lastStatus.ota?.state||'';renderRecovery(lastStatus.recovery);renderStartup(lastStatus.startup);applyBrightnessData({settings:lastStatus.settings,request:lastStatus.settings_request,brightness:lastStatus.brightness});},load:loadLayout,enter:async()=>{if(!scene&&!loading)await loadLayout();},loadBrightness,loadPolicy,loadStartup,undo};
 })();
