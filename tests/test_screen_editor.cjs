@@ -462,55 +462,80 @@ test('startup control protects fault recovery, offline MCU and active OTA, and r
  }finally{dom.window.close();}
 });
 
-for(const [source,mcu,mode] of [
- ['online','community','verified'],['online','factory','verified'],
- ['upload','community','verified'],['upload','factory','verified'],
- ['online','community','wrong-hash'],['online','community','failed-stage'],
- ['online','community','wrong-model'],['online','community','invalid-path'],
- ['online','factory','compressed-transfer'],['online','factory','no-content-length'],
- ['online','factory','wrong-size'],
- ['upload','community','read-error'],['upload','unknown','verified']
-])test('screen installation: '+[source,mcu,mode].join(' / '),async()=>{
- const {dom,w,writes,flush,click}=fixture({capabilities:0x1ffffd});try{
-  const crypto=require('node:crypto'),data=Buffer.alloc(421888,7),sha=crypto.createHash('sha256').update(data).digest('hex'),md5=crypto.createHash('md5').update(data).digest('hex');
-  const screen={target:mode==='wrong-model'?'other':'BRY88BBA15G-screen',version:'1.0.0-rc.6',firmware:{path:mode==='invalid-path'?'/admin/upload':'/releases/v1.0.0-rc.6/screen.bin',size:data.length,sha256:sha}};
-  let downloads=0,uploads=0,gets=0;w.fetch=async url=>{
-   if(url.endsWith('/index.json'))return {ok:true,json:async()=>({releases:[]})};
-   if(url.endsWith('/candidates.json'))return {ok:true,json:async()=>({releases:[{version:'1.0.0-rc.6',screen}]})};
-   assert.equal(url,'https://phicomm-io.github.io/releases/v1.0.0-rc.6/screen.bin');downloads++;return {ok:true,headers:{get:()=>mode==='compressed-transfer'?'145475':mode==='no-content-length'?null:String(data.length)},arrayBuffer:async()=>mode==='wrong-size'?data.subarray(0,data.length-1):data};
+test('G3 firmware page owns the local screen-MCU installer, not the Screen > Resources tab',()=>{
+ const {dom,w}=fixture();try{
+  assert.equal(w.document.querySelector('#screenPanel_resources #screenOta'),null);
+  const panel=w.ScreenUI.localFirmwarePanel();
+  assert.equal(panel.id,'screenOta');
+  assert.ok(panel.querySelector('#screenFirmwareFile'));
+  assert.ok(panel.querySelector('#screenFirmwareInstall'));
+ }finally{dom.window.close();}
+});
+test('G3 custom update source checks GitHub Pages manifests and downloads SHA256-verified assets',async()=>{
+ const {dom,w,writes,flush,click}=fixture();try{
+  const panel=w.ScreenUI.customUpdatePanel();panel.status({hardware_model:'BRY88BBA15G',version:'1.0.0',screen:{mcu_version:'iotcloud-screen-0.9.0'}});
+  w.document.body.append(panel.el);assert.equal(panel.el.hidden,false);
+  const payload=Buffer.alloc(421888,7),sha=require('node:crypto').createHash('sha256').update(payload).digest('hex'),urls=[];
+  let channel='dev';
+  const manifest=()=>({schema:1,model:'BRY88BBA15G',channel,build:17,components:{mcu:{version:'1.0.0',size:payload.length,sha256:sha,url:'screen.bin'}}});
+  w.fetch=async(url,options)=>{
+   urls.push({url:String(url),options});
+   if(String(url).endsWith('/manifest.json'))return new Response(JSON.stringify(manifest()),{status:200,headers:{'Content-Type':'application/json'}});
+   if(String(url).endsWith('/screen.bin'))return new Response(payload,{status:200});
+   throw Error('unexpected catalog URL '+url);
   };
-  w.setTimeout=fn=>{setImmediate(fn);return 0;};w.UI.confirm=async()=>true;
-  w.DeviceSession.fetch=async (url,options)=>{uploads++;assert.equal(url,'/api/v1/screen/ota/upload');assert.equal(source==='online'?options.body.length:options.body.size,data.length);return {ok:true,json:async()=>({code:'ok',data:{sha256:mode==='wrong-hash'?'0'.repeat(64):sha,md5}})};};
-  const command=w.command;w.command=async(action,params)=>{
+  w.URL.createObjectURL=()=> 'blob:verified-screen';w.URL.revokeObjectURL=()=>{};w.HTMLAnchorElement.prototype.click=()=>{};
+  let pending;w.UI.run=(_button,fn)=>{pending=fn();return pending;};
+  click('#g3CustomOtaCheck');await pending;
+  assert.match(w.document.querySelector('#g3CustomOtaState').textContent,/17/);
+  assert.match(w.document.querySelector('#g3CustomOtaRows').textContent,/Screen MCU firmware/);
+  assert.match(w.document.querySelector('#g3CustomOtaRows').textContent,/installed 0.9.0|当前 0.9.0/);
+  assert.equal(urls[0].url,'https://doa2011.github.io/g3-ota/g3/dev/manifest.json');
+  assert.equal(urls[0].options.credentials,'omit');
+  const preset=w.document.querySelector('#g3UpdateSource'),source=w.document.querySelector('#g3CustomOtaSource'),channelInput=w.document.querySelector('#g3CustomOtaChannel');
+  preset.value='custom';preset.dispatchEvent(new w.Event('change'));
+  source.value='https://example.com/g3-ota';source.dispatchEvent(new w.Event('input'));
+  channel='beta';channelInput.value='beta';channelInput.dispatchEvent(new w.Event('change'));
+  click('#g3CustomOtaCheck');await pending;
+  assert.equal(urls.at(-1).url,'https://example.com/g3-ota/g3/beta/manifest.json');
+  assert.equal(urls.at(-1).options.credentials,'omit');
+  const download=w.document.querySelector('#g3CustomOtaRows button');assert.ok(download);
+  download.click();await pending;
+  assert.equal(urls.at(-1).url,'https://example.com/g3-ota/g3/beta/screen.bin');
+  assert.equal(urls.at(-1).options.credentials,'omit');
+  assert.equal(writes.some(x=>x.action==='screen.update.start'||x.action==='ota.start'),false,'source checks only download verified assets; installation remains a separate local upload');
+ }finally{dom.window.close();}
+});
+for(const [mcu,mode] of [
+ ['community','verified'],['factory','verified'],['community','read-error'],['unknown','verified']
+])test('screen installation: local upload / '+mcu+' / '+mode,async()=>{
+ const {dom,w,writes,flush,click}=fixture({capabilities:0x1ffffd});try{
+  const panel=w.ScreenUI.localFirmwarePanel();w.document.body.append(panel);
+  const crypto=require('node:crypto'),data=Buffer.alloc(421888,7),sha=crypto.createHash('sha256').update(data).digest('hex'),md5=crypto.createHash('md5').update(data).digest('hex');
+  let uploads=0,gets=0;w.UI.confirm=async()=>true;
+  w.DeviceSession.fetch=async(url,options)=>{uploads++;assert.equal(url,'/api/v1/screen/ota/upload');assert.equal(options.body.length||options.body.size,data.length);return {ok:true,json:async()=>({code:'ok',data:{sha256:sha,md5}})};};
+  w.command=async(action,params)=>{
    if(action==='status.get')return {screen:{mcu_version:mcu==='factory'?'SV.04.00.04.00':mcu==='community'?'iotcloud-screen-1.0.0-rc.6':'',extension_supported:mcu==='community',recovery:{available:mcu==='community',session:mcu==='community'?11:0}}};
    if(action==='screen.update.get'){
     writes.push({action,params});gets++;
-    return {ota:{sha256:sha,state:mode==='failed-stage'?'failed':mode==='read-error'?'read_error':gets===1?(mcu==='factory'?'factory_installing':'staged_verified'):'installed'},recovery:{available:true,session:gets===1?11:42,image_md5:md5,mode:gets===1?'window':'normal'}};
+    return {ota:{sha256:sha,state:mode==='read-error'?'read_error':gets===1?(mcu==='community'?'staged_verified':'factory_installing'):'installed'},recovery:{available:true,session:gets===1?11:42,image_md5:md5,mode:gets===1?'window':'normal'}};
    }
-   return command(action,params);
+   writes.push({action,params});return {};
   };
-  if(source==='online'){
-   click('#screenOnlineCheck');await flush();assert.equal(w.document.querySelector('#screenOnlineFirmware').disabled,mode==='wrong-model');
-   if(mode==='wrong-model')return;
-   click('#screenOnlineFirmware');
-  }else{
-   Object.defineProperty(w.document.querySelector('#screenFirmwareFile'),'files',{value:[new w.File([data],'screen.bin')]});click('#screenFirmwareInstall');
-  }
-  for(let i=0;i<12;i++)await flush();
-  const valid=!['wrong-hash','invalid-path','wrong-size'].includes(mode);
-  const installed=['verified','compressed-transfer','no-content-length'].includes(mode);
-  assert.equal(downloads,source==='online'&&mode!=='invalid-path'?1:0);assert.equal(uploads,['invalid-path','wrong-size'].includes(mode)?0:1);
-  const starts=writes.filter(v=>v.action==='screen.update.start');assert.equal(starts.length,valid?1:0,w.document.body.textContent.slice(-1500));
-  if(starts.length)assert.deepEqual(starts[0].params,mcu!=='community'?{mode:'factory-bootstrap',sha256:sha}:{mode:'stage'});
-  const install=writes.filter(v=>v.action==='screen.update.install');assert.equal(install.length,mode==='verified'&&mcu==='community'?1:0);
-  if(install.length)assert.equal(install[0].params.sha256,sha);
-  assert.match(w.document.querySelector('#screenOtaState').textContent,installed?/installed and running/:/failed/);
-  if(installed)assert.equal(gets,2,'wait for the reboot and installed image announcement');
+  Object.defineProperty(w.document.querySelector('#screenFirmwareFile'),'files',{value:[new w.File([data],'screen.bin')]});
+  click('#screenFirmwareInstall');for(let i=0;i<12;i++)await flush();
+  const failed=mode==='read-error',starts=writes.filter(v=>v.action==='screen.update.start'),installs=writes.filter(v=>v.action==='screen.update.install');
+  assert.equal(uploads,1);assert.equal(starts.length,failed?1:1);
+  assert.deepEqual(starts[0].params,mcu==='community'?{mode:'stage'}:{mode:'factory-bootstrap',sha256:sha});
+  assert.equal(installs.length,mcu==='community'&&!failed?1:0);
+  if(installs.length)assert.equal(installs[0].params.sha256,sha);
+  assert.match(w.document.querySelector('#screenOtaState').textContent,failed?/failed/:/installed and running/);
   assert.equal(w.document.querySelector('#screenFirmwareInstall').disabled,false);
  }finally{dom.window.close();}
 });
 test('screen installation waits for a fresh matching MCU image before reporting success',async()=>{
  const {dom,w,click,flush}=fixture();try{
+  w.document.body.append(w.ScreenUI.localFirmwarePanel());
   const sha='a'.repeat(64),md5='b'.repeat(32);let resume,polls=0;
   w.UI.confirm=async()=>true;w.setTimeout=fn=>{resume=fn;return 0;};
   Object.defineProperty(w.document.querySelector('#screenFirmwareFile'),'files',{value:[new w.File([new Uint8Array(421888)],'screen.bin')]});
@@ -528,6 +553,18 @@ test('screen installation waits for a fresh matching MCU image before reporting 
    resume();await flush();
   }
   assert.equal(polls,4);assert.match(w.document.querySelector('#screenOtaState').textContent,/installed and running/);
+ }finally{dom.window.close();}
+});
+test('screen MCU reboot uses the existing bounded PD12 power-cycle command',async()=>{
+ const {dom,w,writes,flush,click}=fixture();try{
+  const item=w.ScreenUI.screenRebootItem();w.document.body.append(item);
+  w.ScreenUI.status({hardware_model:'BRY88BBA15G',screen:{module:{supported:true,available:true}}});
+  w.UI.confirm=async()=>true;
+  const original=w.command;w.command=async(action,params={})=>{writes.push({action,params});if(action==='screen.module.set')return {request:42};return original(action,params);};
+  click('[data-i18n="screen.reboot"]');await flush();
+  assert.deepEqual(writes.at(-1),{action:'screen.module.set',params:{set_high:false,duration_ms:1500}});
+  assert.match(item.textContent,/Restart accepted|重启命令已接受/);
+  assert.equal(writes.some(x=>x.action==='screen.reboot'),false);
  }finally{dom.window.close();}
 });
 test('camera edit opens the existing widget and saves geometry and fit on the same page',async()=>{
