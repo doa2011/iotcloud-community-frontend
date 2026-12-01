@@ -193,6 +193,6 @@ test('basic and complete backup resources work over routed HTTPS with a web pass
  assert.match(request.opts.headers.Authorization,/^Basic /);
  const restored=await t.resource('d','/api/v1/config/restore',{method:'POST',body:new ArrayBuffer(8)});
  assert.equal(restored.status,202);
- await assert.rejects(()=>t.resource('d','/api/v1/config/backup?scope=other',{method:'GET'}),/Unsupported configuration endpoint/);
+ await assert.rejects(()=>t.resource('d','/api/v1/config/backup?scope=other',{method:'GET'}),error=>['Unsupported configuration endpoint','不支持的配置接口'].includes(error.message));
  t.stop();
 });
