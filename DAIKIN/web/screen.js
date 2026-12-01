@@ -1225,7 +1225,7 @@ function customUpdatePanel(){
   h('h2',{},tr('G3 update sources','G3 升级源')),
   h('label',{class:'field'},h('span',{},tr('Source','升级来源')),preset),sourceRow,channelRow,check,state,rows,
   h('p',{class:'help'},tr('Sources are download-only. Download and verify a file here, then use the local ESP32 or screen-MCU upload below.','升级源仅用于检查和下载。下载并校验文件后，请在下方使用 ESP32 或屏幕 MCU 本地上传。')));
- function versionFor(kind){return kind==='esp32'?current.version:kind==='mcu'?(current.screen?.mcu_version||current.mcu_version||'').replace(/^iotcloud-screen-/,''):null;}
+ function versionFor(kind){return kind==='esp32'?current.version:['mcu','firmware'].includes(kind)?(current.screen?.mcu_version||current.mcu_version||'').replace(/^iotcloud-screen-/,''):null;}
  function saveDownload(bytes,name){
   const url=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'})),a=h('a',{href:url,download:name});
   document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -1253,7 +1253,7 @@ function customUpdatePanel(){
  }
  function renderAsset(asset,displayName){
   const {kind,version,size,sha256,url,format}=asset,generationAtRender=generation;
-  const detail=h('p',{class:'help'},version+' · '+size.toLocaleString()+' bytes');
+  const installed=versionFor(kind),detail=h('p',{class:'help'},version+' · '+size.toLocaleString()+' bytes'+(installed?' · '+tr('installed ','当前 ')+installed:''));
   const hash=h('p',{class:'help',style:'overflow-wrap:anywhere'},'SHA256: '+sha256);
   const ext=({esp32:format==='signed'?'.signed':'.bin',mcu:'.bin',sense:'.pack',font:'.iotfnt',firmware:'.bin'}[kind]||'.bin');
   const filename=(kind==='firmware'?'screen-mcu-':kind==='font'?'screen-font-':kind+'-')+version+ext;
