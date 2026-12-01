@@ -1038,12 +1038,12 @@ const messages = {
     "始终使用 MQTT"
   ],
   "p.731c637dd40e": [
-    "LAN address",
-    "内网地址"
+    "Device address",
+    "设备地址"
   ],
   "p.818e60f35bd5": [
-    "Leave blank to try the device's last reported LAN address. This preference is stored only in this browser.",
-    "留空时尝试设备最近上报的内网地址。偏好仅保存在当前浏览器。"
+    "Enter any reachable device IP or hostname. Use HTTPS on public or untrusted networks. Leave blank to try the device's last reported address; this preference is stored only in this browser.",
+    "可填写当前浏览器能够访问的任意设备 IP 或主机名。在公网或不可信网络中请使用 HTTPS。留空时尝试设备最近上报的地址；偏好仅保存在当前浏览器。"
   ],
   "p.1c03f7a96fb2": [
     "Web management password",
@@ -3132,7 +3132,7 @@ const messages = {
 
 Object.assign(messages,{
  'backup.invalid_path':['Unsupported configuration endpoint','不支持的配置接口'],
- 'backup.lan_required':['Connect directly over LAN with the web password before transferring a full backup.','完整备份需使用网页密码通过内网直连设备。'],
+ 'backup.lan_required':['A device web management password is required; routed and VPN network paths are supported.','需要设备网页管理密码；支持路由网络和 VPN 访问。'],
  'backup.device_changed':['Device changed; reconnect and retry.','设备已切换，请重新连接后重试。'],
 "hub.setupHelp":["The hub uses the device WebUI password and sign-in session.", "中枢使用设备 WebUI 管理密码和登录会话。"],
 "hub.securityHelp":["Set or change the management password in Device settings. It also protects hub management.", "在设备设置中设置或修改管理密码，该密码同时保护中枢管理页面。"],
