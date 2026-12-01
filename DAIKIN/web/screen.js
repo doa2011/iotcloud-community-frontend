@@ -186,8 +186,9 @@ function senseHomeBox(it){
  const clockHeight=206,sensorHeight=146,gap=8,weatherHeight=height-clockHeight-sensorHeight-2*gap;
  if(it.type===0)return screenBox(screenGeometry.margin,screenGeometry.top,width,clockHeight);
  if(it.type===6)return screenBox(screenGeometry.margin,screenGeometry.top+clockHeight+gap,width,weatherHeight);
- const pitch=width/3,col=it.y-3;
- return screenBox(screenGeometry.margin+col*pitch,screenGeometry.top+clockHeight+gap+weatherHeight+gap,pitch,sensorHeight);
+ const pitch=Math.floor(width/3),col=it.y-3;
+ const sensorWidth=col===2?width-2*pitch:pitch;
+ return screenBox(screenGeometry.margin+col*pitch,screenGeometry.top+clockHeight+gap+weatherHeight+gap,sensorWidth,sensorHeight);
 }
 const grid=h('div',{class:'screen-grid',id:'screenGrid',role:'group','aria-label':t('screen.preview')}),itemForm=h('div',{class:'stack',id:'screenComponent'});
 const layoutKey=()=>`iotcloud.screen.layout.v3.${deviceKey}`;
@@ -398,8 +399,8 @@ function weatherPreview(it){
  return body;
 }
 function senseFlipClockPreview(){
- const unit=value=>h('div',{class:'screen-flip-unit'},h('span',{class:'screen-flip-value'},value));
- return h('div',{class:'screen-sense-clock'},unit('18'),h('span',{class:'screen-flip-separator'},':'),unit('42'),h('span',{class:'screen-flip-separator'},':'),unit('36'));
+ const unit=(value,part)=>h('div',{class:'screen-flip-unit '+part},h('span',{class:'screen-flip-value'},value));
+ return h('div',{class:'screen-sense-clock'},unit('18','screen-flip-hour'),unit('42','screen-flip-minute'),unit('36','screen-flip-seconds'));
 }
 function senseHomeWeatherPreview(){
  const node=h('div',{class:'screen-sense-weather-preview',style:'position:absolute;inset:0'});
@@ -415,7 +416,7 @@ function senseHomeWeatherPreview(){
  return node;
 }
 function senseHomeSensorPreview(it){
- const ow=480/3,oh=146,pad=5,contentW=ow-pad*2,contentH=oh-24;
+ const gridWidth=480-2*screenGeometry.margin,col=it.y-3,pitch=Math.floor(gridWidth/3),ow=col===2?gridWidth-2*pitch:pitch,oh=146,pad=5,contentW=ow-pad*2,contentH=oh-24;
  const title=screenText(it.title),grade=it.binding===4&&it.value_mode===0;
  const value=grade?screenText('优'):readings[it.binding]||'--',unit=grade?'':unitNames[it.binding]||'';
  const node=h('div',{class:'screen-sense-home-sensor','data-home-binding':it.binding});
