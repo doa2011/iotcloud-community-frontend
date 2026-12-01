@@ -168,7 +168,9 @@ const screenGeometry={margin:16,top:66,column:114,row:130,gap:8};
 const componentBox=it=>screenBox(screenGeometry.margin+it.x*screenGeometry.column,screenGeometry.top+it.y*screenGeometry.row,it.w*screenGeometry.column-screenGeometry.gap,it.h*screenGeometry.row-screenGeometry.gap);
 /* Keep the fixed Sense home preview/editor aligned with src/ui.c and ui_layout.h. */
 function senseHomeSlots(source=scene){
- if(!source)return null;
+ /* SCREEN_CAP_WEATHER_ICON (bit 29) ships with the fixed Sense home renderer.
+  * Older MCU builds can use the same scene bytes but still render free layout. */
+ if(!source||!((lastStatus?.capabilities||0)&536870912))return null;
  const items=source.items.filter(it=>it.page===0);
  if(items.length!==5)return null;
  const common=it=>it.x===0&&it.w===4&&it.source===0&&!it.hide_title;
