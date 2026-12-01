@@ -555,16 +555,15 @@ test('screen installation waits for a fresh matching MCU image before reporting 
   assert.equal(polls,4);assert.match(w.document.querySelector('#screenOtaState').textContent,/installed and running/);
  }finally{dom.window.close();}
 });
-test('screen MCU reboot uses the existing bounded PD12 power-cycle command',async()=>{
+test('screen MCU reboot uses the authenticated Guard restart command, never the AM1008L power pin',async()=>{
  const {dom,w,writes,flush,click}=fixture();try{
   const item=w.ScreenUI.screenRebootItem();w.document.body.append(item);
-  w.ScreenUI.status({hardware_model:'BRY88BBA15G',screen:{module:{supported:true,available:true}}});
   w.UI.confirm=async()=>true;
-  const original=w.command;w.command=async(action,params={})=>{writes.push({action,params});if(action==='screen.module.set')return {request:42};return original(action,params);};
+  const original=w.command;w.command=async(action,params={})=>{writes.push({action,params});if(action==='screen.recovery.restart')return {request:42,session:7};return original(action,params);};
   click('button[data-i18n="screen.reboot"]');await flush();
-  assert.deepEqual(JSON.parse(JSON.stringify(writes.at(-1))),{action:'screen.module.set',params:{set_high:false,duration_ms:1500}});
+  assert.deepEqual(JSON.parse(JSON.stringify(writes.at(-1))),{action:'screen.recovery.restart',params:{}});
   assert.match(item.textContent,/Restart accepted|重启命令已接受/);
-  assert.equal(writes.some(x=>x.action==='screen.reboot'),false);
+  assert.equal(writes.some(x=>x.action==='screen.module.set'),false);
  }finally{dom.window.close();}
 });
 test('camera edit opens the existing widget and saves geometry and fit on the same page',async()=>{
