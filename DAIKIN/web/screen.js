@@ -766,11 +766,13 @@ function sameSenseTransfer(r,meta,session){
  return r.received;
 }
 async function freshSenseStatus(){
- const prior=await command('screen.sense.receipt.get');
- if(prior.state==='pending'){try{await waitSenseReceipt(prior);}catch(error){const settled=await command('screen.sense.receipt.get');if(settled.session!==prior.session||settled.request!==prior.request||!['timeout','mcu_rejected'].includes(settled.state))throw error;}}
+ /* First settle/read the current request, then issue a new screen.sense.get.
+  * receipt.get is passive and must never be used as a request by itself. */
+ const prior=await sensePackStatus();
+ if(!prior.available||prior.state!=='complete'||prior.code!==0)throw Error(t('screen.sense_not_confirmed'));
  await sensePause(650);
  const r=await sensePackStatus();
- if(!r.available||r.state!=='complete'||r.code!==0||(r.session===prior.session&&r.request===prior.request))throw Error(t('screen.sense_not_confirmed'));
+ if(!r.available||r.state!=='complete'||r.code!==0||r.session!==prior.session||r.request===prior.request)throw Error(t('screen.sense_not_confirmed'));
  return r;
 }
 async function installSensePack(){
