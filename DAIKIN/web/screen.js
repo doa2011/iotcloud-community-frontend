@@ -374,10 +374,14 @@ function weatherPreview(it){
  if(it.hide_title){body.classList.add('titleless');const heading=body.querySelector('.screen-weather-heading');if(full)heading?.remove();else heading?.querySelector('.screen-widget-label')?.remove();}
  return body;
 }
+function senseFlipClockPreview(){
+ const unit=value=>h('div',{class:'screen-flip-unit'},h('span',{class:'screen-flip-top'},value),h('span',{class:'screen-flip-bottom'},value));
+ return h('div',{class:'screen-sense-clock'},unit('18'),h('span',{class:'screen-flip-separator'},':'),unit('42'),h('span',{class:'screen-flip-separator'},':'),unit('36'));
+}
 function preview(it){
  const tvocNumber=it.binding===4&&it.value_mode===1,grade=it.value_mode===2||(it.binding===4&&!tvocNumber),full=it.w===4&&it.h===6,label=h('span',{class:'screen-widget-label'},it.hide_title||(full&&it.title===scene.pages[page].title)?'':screenText(it.title)),value=h('strong',{class:'screen-widget-value'+([2,3,4].includes(it.binding)?' accent':'')},tvocNumber?'375':grade?screenText('优'):readings[it.binding]||'--'),unit=h('span',{class:'screen-widget-unit'},grade?'':tvocNumber?'ppb':it.unit||unitNames[it.binding]||'');
  if(isChart(it)){const svg=h('div',{class:'screen-widget-chart'});svg.innerHTML=previewChart(it);return [svg];}
- if(it.type===0)return it.h===1?[compactPreview(it,true)]:[h('strong',{class:'screen-widget-clock'+(it.w<4?' half':'')},'18:42'),h('span',{class:'screen-widget-date'},appearance.language==='en'?'Nov 6 · Fri':'11月6日  周五')];
+ if(it.type===0){if(page===0&&it.w===4&&it.h>=2)return [senseFlipClockPreview()];return it.h===1?[compactPreview(it,true)]:[h('strong',{class:'screen-widget-clock'+(it.w<4?' half':'')},'18:42'),h('span',{class:'screen-widget-date'},appearance.language==='en'?'Nov 6 · Fri':'11月6日  周五')];}
  if(it.type===1)return [numberPreview(it,it.hide_title?'':screenText(it.title),unit.textContent,value.textContent)];
  if(it.type===2)return [...(it.hide_title?[]:[label]),h('span',{class:'screen-widget-body'},it.text||'--')];
  if(it.type===6)return [weatherPreview(it)];
@@ -407,10 +411,12 @@ function draw(){
  const clockTop=scene.items.some(it=>it.page===page&&it.type===0&&it.y===0);
  renderAppearance();applyAppearancePreview();
  const enabled=scene.pages.filter(p=>p.enabled).length,railHeight=lastStatus?.capabilities&131072?A.railHeight(appearance):6;
- grid.replaceChildren(h('span',{class:'screen-chrome screen-page-title',style:screenBox(16,Math.max(16,railHeight+2),314,40)},clockTop?'':screenText(scene.pages[page].title)),h('span',{class:'screen-chrome screen-status',style:screenBox(336,18,32,32),'aria-hidden':'true'},'◔'),batteryPreview());
+ const topLabel=page===0&&clockTop?(appearance.language==='en'?new Date().toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'}):new Date().toLocaleDateString('zh-CN',{month:'numeric',day:'numeric',weekday:'short'})):screenText(scene.pages[page].title);
+ grid.replaceChildren(h('span',{class:'screen-chrome screen-page-title',style:screenBox(16,Math.max(16,railHeight+2),314,40)},topLabel),h('span',{class:'screen-chrome screen-status',style:screenBox(336,18,32,32),'aria-hidden':'true'},'◔'),batteryPreview());
  let segment=0;scene.pages.forEach((p,i)=>{if(p.enabled){const left=Math.floor(480*segment/enabled),right=Math.floor(480*(++segment)/enabled);grid.append(h('span',{class:'screen-page-dot'+(i===page?' active':''),style:screenBox(left,0,right-left,railHeight)+';opacity:'+(i===page?.9:.2),'aria-hidden':'true'}));}});
  if(editing)for(let i=0;i<24;i++){const cell=h('div',{class:'screen-cell','data-cell':i,style:componentBox({x:i%4,y:Math.floor(i/4),w:1,h:1})});cell.ondragover=e=>e.preventDefault();cell.ondrop=e=>{e.preventDefault();const it=scene.items.find(x=>x.id===Number(e.dataTransfer.getData('text/plain')));if(it)setGeometry(it,{x:i%4,y:Math.floor(i/4)});};grid.append(cell);}
- for(const it of scene.items.filter(it=>it.page===page)){
+ const pageItems=scene.items.filter(it=>it.page===page).sort((a,b)=>a.y-b.y||a.x-b.x||a.id-b.id);
+ for(const it of pageItems){
   const tile=h('div',{role:'button',tabIndex:0,class:'screen-tile'+(it.type===0?' clock-tile':'')+(selected?.id===it.id?' selected':''),draggable:editing,'data-component':it.id,style:componentStyle(it),'aria-label':it.title},...preview(it));
   tile.ondragstart=e=>{if(!editing){e.preventDefault();return;}e.dataTransfer.setData('text/plain',String(it.id));};
   tile.onclick=()=>{selected=it;componentForm();grid.querySelectorAll('.screen-tile').forEach(c=>c.classList.toggle('selected',Number(c.dataset.component)===it.id));};
@@ -418,6 +424,7 @@ function draw(){
   tile.onkeydown=e=>{if(!editing||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;e.preventDefault();const dx=+(e.key==='ArrowRight')-+(e.key==='ArrowLeft'),dy=+(e.key==='ArrowDown')-+(e.key==='ArrowUp');setGeometry(it,e.shiftKey?{w:it.w+dx,h:it.h+dy}:{x:it.x+dx,y:it.y+dy});grid.querySelector(`[data-component="${it.id}"]`)?.focus();};
   if(editing){const handle=h('span',{class:'screen-resize',role:'img','aria-label':t('screen.resize')},'↘');handle.onpointerdown=e=>pointerStart(e,it,true);tile.append(handle);}grid.append(tile);
  }
+ if(page===0&&clockTop&&pageItems.some(it=>it.type===6))grid.append(h('div',{class:'screen-sense-weather-layer','aria-hidden':'true'},h('span',{class:'screen-sense-cloud cloud-a'}),h('span',{class:'screen-sense-cloud cloud-b'}),h('span',{class:'screen-sense-cloud cloud-c'})));
  componentForm();renderPolicyPageOptions();
 }
 function componentForm(){
@@ -570,7 +577,7 @@ const appearanceSave=button('screen.apply_appearance',saveAppearance,{id:'screen
 wallpaperChoice.onchange=()=>change(()=>{appearance.wallpaper=wallpaperChoice.value;});
 cardOpacity.oninput=()=>opacityValue.textContent=cardOpacity.value+'%';cardOpacity.onchange=()=>change(()=>{appearance.cardOpacity=Number(cardOpacity.value);});
 wallpaperDim.oninput=()=>dimValue.textContent=wallpaperDim.value+'%';wallpaperDim.onchange=()=>change(()=>{appearance.wallpaperDim=Number(wallpaperDim.value);});
-const appearanceSection=section('screen.appearance',fieldRow('screen.page_rail',pageRailHeight),themeChoices,section('screen.custom_palette',paletteFields,button('screen.reset_colors',()=>change(()=>{appearance.colors={};}))),fieldRow('screen.wallpaper',wallpaperChoice),fieldRow('screen.opacity',h('div',{class:'row'},cardOpacity,opacityValue)),fieldRow('screen.wallpaper_dim',h('div',{class:'row'},wallpaperDim,dimValue)),fieldRow('screen.file',wallpaperFile),h('p',{class:'help',i18n:'screen.wallpaper_format'}),h('div',{class:'row'},wallpaperUpload,button('common.cancel',()=>{uploadCancelled=true;}),h('a',{href:'https://phicomm-io.github.io/tools/screen-wallpaper/',target:'_blank',rel:'noopener',i18n:'screen.wallpaper_converter'})),wallpaperProgress,appearanceSave,appearanceState);
+const appearanceSection=section('screen.appearance',fieldRow('screen.page_rail',pageRailHeight),themeChoices,section('screen.custom_palette',paletteFields,button('screen.reset_colors',()=>change(()=>{appearance.colors={};}))),fieldRow('screen.wallpaper',wallpaperChoice),fieldRow('screen.opacity',h('div',{class:'row'},cardOpacity,opacityValue)),fieldRow('screen.wallpaper_dim',h('div',{class:'row'},wallpaperDim,dimValue)),h('p',{class:'help',i18n:'screen.wallpaper_format'}),h('div',{class:'row'},wallpaperUpload,button('common.cancel',()=>{uploadCancelled=true;}),h('a',{href:'https://phicomm-io.github.io/tools/screen-wallpaper/',target:'_blank',rel:'noopener',i18n:'screen.wallpaper_converter'})),wallpaperProgress,appearanceSave,appearanceState);
 appearanceSection.id='screenAppearance';appearanceSection.hidden=true;I18N.onChange(()=>{if(scene){draw();renderAppearance();}});
 
 // Sleep policy is a separate persistent device configuration, never part of undo.
@@ -812,12 +819,12 @@ const weather=section('screen.weather',button('screen.load',loadWeather),fieldRo
 const file=input('','file',{accept:'.bin',id:'screenFirmwareFile'}),otaState=h('p',{class:'help',id:'screenOtaState',role:'status'});
 const uploadHash=h('p',{class:'help',id:'screenUploadHash'});
 let firmwareBusy=false,firmwareMessage=false;
-function firmwareButtons(){uploadFirmware.disabled=firmwareBusy;onlineFirmware.disabled=firmwareBusy||!onlineRelease;}
+function firmwareButtons(){uploadFirmware.disabled=firmwareBusy;}
 async function installFirmware(load){
  if(firmwareBusy)return;
  firmwareBusy=true;firmwareButtons();
  try{
-  if(!await UI.confirm({title:t('screen.ota'),body:t('screen.online_confirm'),ok:t('screen.online_firmware')}))return;
+  if(!await UI.confirm({title:t('screen.ota'),body:t('screen.online_confirm'),ok:t('screen.upload')}))return;
   firmwareMessage=true;
   const current=(await command('status.get')).screen||{},before=current.recovery||{};
   // Stock MCU firmware may not report a version before first UART OTA.
@@ -923,31 +930,6 @@ async function uploadFont(f=fontFile.files?.[0]){
 }
 const fontUpload=button('screen.font_upload',uploadFont,{id:'screenFontUpload',disabled:true});
 const fontSection=section('screen.font',fontFile,fontUpload,fontProgress,fontState);fontSection.open=true;
-let onlineRelease=null;
-const onlineState=h('p',{id:'screenOnlineState',class:'help',role:'status'});
-const releaseOrigin='https://phicomm-io.github.io';
-function releaseRank(v){const m=/^(\d+)\.(\d+)\.(\d+)(?:-rc(?:\.(\d+))?)?$/.exec(v);return m?[+m[1],+m[2],+m[3],v.includes('-rc')?0:1,+(m[4]||0)]:[];}
-async function checkScreenOnline(){
- onlineRelease=null;onlineFirmware.disabled=onlineFont.disabled=true;
- const catalogs=await Promise.allSettled(['index','candidates'].map(async kind=>{const r=await fetch(releaseOrigin+'/releases/'+kind+'.json',{cache:'no-store'});if(!r.ok)throw Error('unavailable');return r.json();}));
- const releases=catalogs.flatMap(r=>r.status==='fulfilled'?(r.value.releases||[]):[]).filter(r=>r.screen?.target==='BRY88BBA15G-screen'&&releaseRank(r.version).length);
- releases.sort((a,b)=>{const x=releaseRank(a.version),y=releaseRank(b.version);for(let i=0;i<x.length;i++)if(x[i]!==y[i])return y[i]-x[i];return 0;});
- onlineRelease=releases[0]?.screen||null;if(!onlineRelease)throw Error(t('screen.online_none'));
- onlineState.textContent=onlineRelease.version;firmwareButtons();onlineFont.disabled=!onlineRelease.font;
-}
-async function onlineAsset(kind){
- const asset=onlineRelease?.[kind];if(!asset||!/^\/releases\/v\d+\.\d+\.\d+(?:-rc(?:\.\d+)?)?\/[A-Za-z0-9_.-]+$/.test(asset.path)||!Number.isInteger(asset.size)||asset.size<32||asset.size>(kind==='firmware'?421888:0x1fe000)||!/^[a-f0-9]{64}$/.test(asset.sha256))throw Error(t('screen.invalid'));
- const r=await fetch(releaseOrigin+asset.path,{cache:'no-store'});if(!r.ok)throw Error(t('screen.invalid'));
- // Fetch returns decoded bytes; Content-Length may describe compressed transfer.
- const bytes=new Uint8Array(await r.arrayBuffer());if(bytes.length!==asset.size)throw Error(t('screen.invalid'));return {bytes,asset};
-}
-const onlineFirmware=button('screen.online_firmware',()=>installFirmware(async()=>{
- const {bytes,asset}=await onlineAsset('firmware');
- return {bytes,sha256:asset.sha256};
-}),{id:'screenOnlineFirmware',disabled:true});
-const onlineFont=button('screen.online_font',async()=>{const {bytes,asset}=await onlineAsset('font');if(crc(bytes)!==asset.crc32)throw Error(t('screen.invalid'));await uploadFont(new File([bytes],'screen-zh32.iotfnt'));},{id:'screenOnlineFont',disabled:true});
-const onlineSection=section('screen.online',button('screen.online_check',checkScreenOnline,{id:'screenOnlineCheck'}),onlineState,h('div',{class:'row'},onlineFirmware,onlineFont),h('p',{class:'help',i18n:'screen.online_local'}));
-
 // Diagnostic trace is paged over the existing negotiated UART extension.
 let diagBusy=false,diagReport=null,diagWaiting=false;
 const diagMode=select([['current','screen.diag_current'],['next','screen.diag_next'],['page','screen.diag_page']],'current'),
@@ -1137,7 +1119,7 @@ async function linkRefresh(load=false){const d=await command('screen.link.get');
 const linkSection=section('screen.link',h('p',{class:'help',i18n:'screen.link_help'}),fieldRow('screen.link_mode',linkMode),fieldRow('screen.link_rate',linkRate),fieldRow('screen.link_maximum',linkMaximum),fieldRow('screen.link_apply',linkApply),h('div',{class:'row'},button('screen.load',()=>linkRefresh(true),{id:'screenLinkLoad'}),button('common.save',async()=>{await command('screen.link.set',{mode:linkMode.value,rate:Number(linkRate.value),max_rate:Number(linkMaximum.value),apply_now:linkApply.checked});await linkRefresh();},{id:'screenLinkSave'})),linkState);linkSection.id='screenLink';
 layout.id='screenLayout';reminder.id='screenReminders';weather.id='screenWeather';ota.id='screenOta';
 const tabBar=h('div',{class:'screen-tabs',role:'tablist','aria-label':t('screen.title_main')}),tabPanels=h('div',{class:'screen-tab-panels'});
-const screenTabs={layout:[layout],appearance:[appearanceSection],display:[remotePageSection,languageSection,brightness,displayPolicy],album:[albumSection],services:[pushSection,cameraSection,weather,reminder,calibrationSection],resources:[onlineSection,recoverySection,sensePackSection,fontSection,ota],advanced:[linkSection,moduleControl],diagnostics:[diagnosticSection,runtimeLogSection]};
+const screenTabs={layout:[layout],appearance:[appearanceSection],display:[remotePageSection,languageSection,brightness,displayPolicy],album:[albumSection],services:[pushSection,cameraSection,weather,reminder,calibrationSection],resources:[recoverySection,sensePackSection,fontSection],advanced:[linkSection,moduleControl],diagnostics:[diagnosticSection]};
 function showScreenTab(key,focus=false){
  for(const [k]of Object.entries(screenTabs)){const active=k===key,button=document.querySelector('#screenTab_'+k),panel=document.querySelector('#screenPanel_'+k);button.setAttribute('aria-selected',String(active));button.tabIndex=active?0:-1;panel.hidden=!active;if(active&&focus)button.focus();}
  // Load the persisted sleep policy automatically when its tab is opened.
@@ -1216,64 +1198,110 @@ async function g3VerifiedAsset(a){
 }
 function customUpdatePanel(){
  const zh=()=>I18N.lang!=='en',tr=(en,cn)=>zh()?cn:en;
- const source=input('','url',{id:'g3CustomOtaSource',placeholder:'https://doa2011.github.io/g3-ota/',maxLength:400});
- const channel=h('select',{id:'g3CustomOtaChannel'},...['stable','beta','dev'].map(v=>h('option',{value:v},v)));
- channel.value='dev';
- try{const cfg=JSON.parse(localStorage.getItem('g3.custom.ota')||'null');if(cfg){source.value=cfg.source||'';channel.value=cfg.channel||'dev';}}catch{}
+ const officialBase='https://phicomm-io.github.io',senseBase='https://doa2011.github.io/g3-ota/';
+ const preset=h('select',{id:'g3UpdateSource'},h('option',{value:'official'},tr('Official update source','官方更新源')),h('option',{value:'sense'},tr('Sense HD / G3 OTA Pages','Sense HD / G3 OTA Pages')),h('option',{value:'custom'},tr('Custom source','自定义升级源')));
+ const source=input(senseBase,'url',{id:'g3CustomOtaSource',placeholder:'https://example.com/',maxLength:400});
+ const channel=h('select',{id:'g3CustomOtaChannel'},...['stable','beta','dev'].map(v=>h('option',{value:v},v)));channel.value='dev';
+ let saved={preset:'sense',source:senseBase,channel:'dev'};
+ try{saved={...saved,...JSON.parse(localStorage.getItem('g3.custom.ota')||'{}')};}catch{}
+ preset.value=['official','sense','custom'].includes(saved.preset)?saved.preset:'sense';
+ source.value=saved.source||senseBase;channel.value=['stable','beta','dev'].includes(saved.channel)?saved.channel:'dev';
+ const sourceRow=h('label',{class:'field'},h('span',{},tr('Source URL','升级源地址')),source);
+ const channelRow=h('label',{class:'field'},h('span',{},tr('Channel','升级通道')),channel);
  const state=h('p',{class:'help',id:'g3CustomOtaState',role:'status'}),rows=h('div',{class:'stack',id:'g3CustomOtaRows'});
  let current={},generation=0,busy=false;
- const invalidate=()=>{generation++;rows.replaceChildren();state.textContent='';};
- source.oninput=channel.onchange=invalidate;
- const check=h('button',{class:'btn',type:'button',id:'g3CustomOtaCheck'},tr('Check custom source','检测自定义升级源'));
- const panel=h('section',{class:'card stack',hidden:true,id:'g3CustomOta'},h('h2',{},tr('Custom G3 update source','G3 自定义升级源')),
-  h('label',{class:'field'},h('span',{},tr('Server or manifest URL','服务器或清单地址')),source),
-  h('label',{class:'field'},h('span',{},tr('Channel','升级通道')),channel),check,state,rows,
-  h('p',{class:'help'},tr('The browser checks the catalog. No automatic installation. Prefer HTTPS; the server must permit CORS.','浏览器检测清单，不自动安装。建议 HTTPS；服务器须允许跨域访问。')));
- const versionFor=kind=>kind==='esp32'?current.version:kind==='mcu'?current.screen?.mcu_version?.replace(/^iotcloud-screen-/,''):null;
+ function syncPreset(){
+  const mode=preset.value;
+  sourceRow.hidden=mode==='official';source.readOnly=mode!=='custom';
+  if(mode==='official')source.value=officialBase;
+  if(mode==='sense'){source.value=senseBase;channel.value='dev';}
+  channelRow.hidden=mode!=='custom';
+ }
+ function invalidate(){generation++;rows.replaceChildren();state.textContent='';}
+ preset.onchange=()=>{syncPreset();invalidate();};
+ source.oninput=channel.onchange=invalidate;syncPreset();
+ const check=h('button',{class:'btn',type:'button',id:'g3CustomOtaCheck'},tr('Check source','检查升级源'));
+ const panel=h('section',{class:'card stack',hidden:true,id:'g3CustomOta'},
+  h('h2',{},tr('G3 update sources','G3 升级源')),
+  h('label',{class:'field'},h('span',{},tr('Source','升级来源')),preset),sourceRow,channelRow,check,state,rows,
+  h('p',{class:'help'},tr('Sources are download-only. Download and verify a file here, then use the local ESP32 or screen-MCU upload below.','升级源仅用于检查和下载。下载并校验文件后，请在下方使用 ESP32 或屏幕 MCU 本地上传。')));
+ function versionFor(kind){return kind==='esp32'?current.version:kind==='mcu'?(current.screen?.mcu_version||current.mcu_version||'').replace(/^iotcloud-screen-/,''):null;}
+ function saveDownload(bytes,name){
+  const url=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'})),a=h('a',{href:url,download:name});
+  document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ }
+ async function officialAssets(){
+  const catalogs=await Promise.allSettled(['index','candidates'].map(async kind=>{
+   const u=new URL('/releases/'+kind+'.json',officialBase),bytes=await g3Read(u.href,32768);
+   return JSON.parse(new TextDecoder().decode(bytes));
+  }));
+  const rank=v=>{const m=/^(\d+)\.(\d+)\.(\d+)(?:-rc(?:\.(\d+))?)?$/.exec(v);return m?[+m[1],+m[2],+m[3],v.includes('-rc')?0:1,+(m[4]||0)]:[];};
+  const releases=catalogs.flatMap(r=>r.status==='fulfilled'?(r.value.releases||[]):[])
+   .filter(r=>r.screen?.target==='BRY88BBA15G-screen'&&rank(r.version).length);
+  releases.sort((a,b)=>{const x=rank(a.version),y=rank(b.version);for(let i=0;i<x.length;i++)if(x[i]!==y[i])return y[i]-x[i];return 0;});
+  const release=releases[0],screen=release?.screen;if(!screen)throw Error(tr('No compatible official screen release is available','暂无兼容的官方屏幕固件发布'));
+  const assets=[];
+  for(const kind of ['firmware','font']){
+   const a=screen[kind];if(!a)continue;
+   if(!/^\/releases\/v\d+\.\d+\.\d+(?:-rc(?:\.\d+)?)?\/[A-Za-z0-9_.-]+$/.test(a.path)||
+      !Number.isSafeInteger(a.size)||a.size<32||a.size>(kind==='firmware'?421888:0x1fe000)||
+      typeof a.sha256!=='string'||!/^[a-f0-9]{64}$/.test(a.sha256))throw Error('Invalid official asset metadata');
+   assets.push({kind,version:screen.version||release.version,size:a.size,sha256:a.sha256,url:new URL(a.path,officialBase).href});
+  }
+  if(!assets.length)throw Error(tr('The official catalog has no compatible assets','官方清单没有兼容资源'));
+  return assets;
+ }
+ function renderAsset(asset,displayName){
+  const {kind,version,size,sha256,url,format}=asset,generationAtRender=generation;
+  const detail=h('p',{class:'help'},version+' · '+size.toLocaleString()+' bytes');
+  const hash=h('p',{class:'help',style:'overflow-wrap:anywhere'},'SHA256: '+sha256);
+  const ext=({esp32:format==='signed'?'.signed':'.bin',mcu:'.bin',sense:'.pack',font:'.iotfnt',firmware:'.bin'}[kind]||'.bin');
+  const filename=(kind==='firmware'?'screen-mcu-':kind==='font'?'screen-font-':kind+'-')+version+ext;
+  const download=h('button',{class:'btn',type:'button'},tr('Verify & download','校验并下载'));
+  download.onclick=()=>UI.run(download,async()=>{
+   if(busy||generationAtRender!==generation||UI.identityChanged)return;
+   busy=true;check.disabled=true;download.disabled=true;
+   try{
+    const bytes=await g3Read(url,size);
+    if(bytes.length!==size||await g3Sha256(bytes)!==sha256)throw Error(tr('Asset size or SHA256 mismatch','资源大小或 SHA256 校验失败'));
+    if(generationAtRender!==generation||UI.identityChanged)return;
+    saveDownload(bytes,filename);
+   }finally{busy=false;check.disabled=false;download.disabled=false;}
+  });
+  const label=displayName||({esp32:'ESP32 firmware',mcu:'Screen MCU firmware',sense:tr('Sense HD resources','Sense HD 资源'),font:tr('Font resource','字库资源'),firmware:tr('Screen MCU firmware','屏幕 MCU 固件')}[kind]||kind);
+  rows.append(h('div',{class:'stack'},h('b',{},label),detail,hash,h('div',{class:'row'},download)));
+ }
  check.onclick=()=>UI.run(check,async()=>{
-  const token=++generation;rows.replaceChildren();state.textContent=tr('Checking…','检测中…');
+  const token=++generation;rows.replaceChildren();state.textContent=tr('Checking…','检查中…');
+  const mode=preset.value;
   try{
-   const url=g3ManifestUrl(source.value.trim(),channel.value);
-   const manifest=g3Manifest(JSON.parse(new TextDecoder().decode(await g3Read(url.href,16384))),url,channel.value);
-   if(token!==generation)return;
-   try{localStorage.setItem('g3.custom.ota',JSON.stringify({source:source.value.trim(),channel:channel.value}));}catch{}
-   state.textContent=tr('Build ','构建 ')+manifest.build;
-   for(const [kind,a] of Object.entries(manifest.components)){
-    const old=versionFor(kind),same=old===a.version;
-    const name={esp32:'ESP32',mcu:'MCU',sense:tr('Sense assets','天气动画资源'),font:tr('Font','字库')}[kind];
-    const download=h('a',{class:'btn',href:a.url,target:'_blank',rel:'noopener noreferrer',referrerPolicy:'no-referrer'},tr('Download','下载'));
-    const detail=h('p',{class:'help'},(old||'—')+' → '+a.version+' · '+(same?tr('Same version','版本相同'):old?tr('Different version','版本不同'):tr('Installed version unknown','当前版本未知')));
-    const hash=h('p',{class:'help',style:'overflow-wrap:anywhere'},'SHA256: '+a.sha256);
-    const controls=h('div',{class:'row'},download);
-    if(kind==='mcu'&&!same){
-     const install=h('button',{class:'btn',type:'button'},tr('Install MCU','安装 MCU'));
-     install.onclick=()=>UI.run(install,async()=>{
-      if(busy||token!==generation||UI.identityChanged)return;
-      busy=true;try{await installFirmware(async()=>{const bytes=await g3VerifiedAsset(a);if(token!==generation||UI.identityChanged)throw Error('Update selection changed');return {bytes,sha256:a.sha256};});}finally{busy=false;}
-     });controls.append(install);
-    }
-    if(kind==='esp32'&&a.format==='signed'&&!same){
-     const install=h('button',{class:'btn',type:'button'},tr('Install signed ESP32','安装签名 ESP32'));
-     install.onclick=()=>UI.run(install,async()=>{
-      if(busy||token!==generation||UI.identityChanged)return;
-      if(!await UI.confirm({title:tr('Install signed ESP32','安装签名 ESP32'),body:a.version+' · '+tr('Keep power connected. Device signature validation is required.','保持供电，设备将强制验证签名。'),ok:tr('Install','安装')}))return;
-      if(token!==generation||UI.identityChanged)return;
-      busy=true;try{
-       const bytes=await g3VerifiedAsset(a);
-       if(token!==generation||UI.identityChanged)return;
-       const r=await deviceFetch('/api/v1/ota/upload',{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:bytes});
-       if(r.status!==202)throw Error('OTA HTTP '+r.status);
-       state.textContent=tr('ESP32 accepted; reconnect after reboot.','ESP32 已接受升级，请重启后重新连接。');
-      }finally{busy=false;}
-     });controls.append(install);
-    }
-    rows.append(h('div',{class:'stack'},h('b',{},name),detail,hash,controls));
+   if(mode==='official'){
+    const assets=await officialAssets();
+    if(token!==generation||UI.identityChanged)return;
+    state.textContent=tr('Official release ','官方发布版本 ')+(assets[0]?.version||'');
+    for(const a of assets)renderAsset(a,a.kind==='firmware'?tr('Screen MCU firmware','屏幕 MCU 固件'):tr('Matching font resource','配套字库'));
+   }else{
+    const base=mode==='sense'?senseBase:source.value.trim(),channelValue=mode==='sense'?'dev':channel.value;
+    const url=g3ManifestUrl(base,channelValue);
+    const manifest=g3Manifest(JSON.parse(new TextDecoder().decode(await g3Read(url.href,16384))),url,channelValue);
+    if(token!==generation||UI.identityChanged)return;
+    try{localStorage.setItem('g3.custom.ota',JSON.stringify({preset:mode,source:source.value.trim(),channel:channelValue}));}catch{}
+    state.textContent=tr('Catalog build ','清单构建 ')+manifest.build;
+    for(const [kind,a] of Object.entries(manifest.components))renderAsset({...a,kind},null);
+    if(mode==='sense'&&!manifest.components.sense)rows.append(h('p',{class:'help'},tr('The current GitHub Pages dev catalog does not publish a Sense HD pack yet. Upload a local .pack in Resources.','当前 GitHub Pages 的 dev 清单尚未发布 Sense HD 资源包；可在“资源”页上传本地 .pack。')));
    }
-   if(manifest.changelog.length)rows.append(h('p',{class:'help'},manifest.changelog.join(' · ')));
   }catch(e){if(token===generation){state.textContent=tr('Check failed: ','检测失败：')+e.message;throw e;}}
  });
  return {el:panel,status(s){current=s;panel.hidden=s.hardware_model!=='BRY88BBA15G';}};
 }
-
-window.ScreenUI={customUpdatePanel,customManifest:g3Manifest,customManifestUrl:g3ManifestUrl,customSha256:g3Sha256,status(s){root.hidden=s.hardware_model!=='BRY88BBA15G';if(root.hidden)return;deviceKey=s.device_id||s.id||deviceKey;const capsBefore=lastStatus?.capabilities;lastStatus=s.screen||{};previewPanel.hidden=!(lastStatus.capabilities&1073741824);sensePackSection.hidden=!(lastStatus.capabilities&1073741824);sensePackRead.disabled=!(lastStatus.capabilities&1073741824)||sensePackBusy;renderLayoutRecovery();if(!remotePageBusy)remotePageData=lastStatus.page;renderRemotePage();if(!diagBusy)diagStart.disabled=diagRead.disabled=!(lastStatus.capabilities&524288);pushSection.hidden=cameraSection.hidden=!(lastStatus.capabilities&4194304);albumSection.hidden=!(lastStatus.capabilities&4194304);const albumTab=document.querySelector("#screenTab_album");if(albumTab)albumTab.hidden=albumSection.hidden;linkSection.hidden=!(lastStatus.capabilities&16777216);pushSource.hidden=!(lastStatus.capabilities&33554432);addType.querySelector('option[value="8"]').disabled=!(lastStatus.capabilities&8388608);if(capsBefore!==lastStatus.capabilities){componentForm();renderAppearance();}fontUpload.disabled=appearanceBusy||!(lastStatus.capabilities&16384);if(appearanceSection.hidden===appearanceSupported())renderAppearance();moduleData=lastStatus.module;renderModule();renderCalibration(lastStatus.calibration);if(policyPending&&!policyDirty&&lastStatus.display?.applied_revision===policyPending){policyState.textContent=t('screen.policy_applied',{revision:policyPending});policyPending=0;}info.textContent=t(lastStatus.extension_supported?'screen.extension':'screen.factory')+' · '+t('screen.revisions',{saved:lastStatus.layout_revision||0,applied:lastStatus.mcu_layout_revision||0});if(!firmwareBusy&&!firmwareMessage)otaState.textContent=lastStatus.ota?.state||'';renderRecovery(lastStatus.recovery);renderStartup(lastStatus.startup);applyBrightnessData({settings:lastStatus.settings,request:lastStatus.settings_request,brightness:lastStatus.brightness});},load:loadLayout,enter:async()=>{if(!scene&&!loading)await loadLayout();},loadBrightness,loadPolicy,loadStartup,undo};
+function screenRebootItem(){
+ const status=h('p',{class:'help',role:'status'});
+ const action=button('screen.reboot',async()=>{
+  if(!await UI.confirm({title:t('screen.reboot'),body:t('screen.reboot_confirm'),ok:t('screen.reboot')}))return;
+  await command('screen.reboot');
+  status.textContent=t('screen.reboot_sent');
+ });
+ return h('div',{class:'item'},h('div',{class:'grow'},h('b',{i18n:'screen.reboot'},t('screen.reboot')),h('span',{i18n:'screen.reboot_help'},t('screen.reboot_help'))),h('div',{class:'stack'},action,status));
+}
+window.ScreenUI={customUpdatePanel,localFirmwarePanel:()=>ota,runtimeLogPanel:()=>runtimeLogSection,screenRebootItem,customManifest:g3Manifest,customManifestUrl:g3ManifestUrl,customSha256:g3Sha256,status(s){root.hidden=s.hardware_model!=='BRY88BBA15G';if(root.hidden)return;deviceKey=s.device_id||s.id||deviceKey;const capsBefore=lastStatus?.capabilities;lastStatus=s.screen||{};previewPanel.hidden=!(lastStatus.capabilities&1073741824);sensePackSection.hidden=!(lastStatus.capabilities&1073741824);sensePackRead.disabled=!(lastStatus.capabilities&1073741824)||sensePackBusy;renderLayoutRecovery();if(!remotePageBusy)remotePageData=lastStatus.page;renderRemotePage();if(!diagBusy)diagStart.disabled=diagRead.disabled=!(lastStatus.capabilities&524288);pushSection.hidden=cameraSection.hidden=!(lastStatus.capabilities&4194304);albumSection.hidden=!(lastStatus.capabilities&4194304);const albumTab=document.querySelector("#screenTab_album");if(albumTab)albumTab.hidden=albumSection.hidden;linkSection.hidden=!(lastStatus.capabilities&16777216);pushSource.hidden=!(lastStatus.capabilities&33554432);addType.querySelector('option[value="8"]').disabled=!(lastStatus.capabilities&8388608);if(capsBefore!==lastStatus.capabilities){componentForm();renderAppearance();}fontUpload.disabled=appearanceBusy||!(lastStatus.capabilities&16384);if(appearanceSection.hidden===appearanceSupported())renderAppearance();moduleData=lastStatus.module;renderModule();renderCalibration(lastStatus.calibration);if(policyPending&&!policyDirty&&lastStatus.display?.applied_revision===policyPending){policyState.textContent=t('screen.policy_applied',{revision:policyPending});policyPending=0;}info.textContent=t(lastStatus.extension_supported?'screen.extension':'screen.factory')+' · '+t('screen.revisions',{saved:lastStatus.layout_revision||0,applied:lastStatus.mcu_layout_revision||0});if(!firmwareBusy&&!firmwareMessage)otaState.textContent=lastStatus.ota?.state||'';renderRecovery(lastStatus.recovery);renderStartup(lastStatus.startup);applyBrightnessData({settings:lastStatus.settings,request:lastStatus.settings_request,brightness:lastStatus.brightness});},load:loadLayout,enter:async()=>{if(!scene&&!loading)await loadLayout();},loadBrightness,loadPolicy,loadStartup,undo};
 })();
