@@ -1025,7 +1025,7 @@ const D={
 'fw.install':['Install update','安装更新'],'fw.tab_file':['Upload file','上传文件'],'fw.tab_url':['From URL','从网址下载'],
 'fw.compare':['Compare upgrade changes','查看升级差异'],'fw.compare_title':['Changes across releases','跨版本升级说明'],'fw.compare_help':['Compare reviewed changes on the project website. Select releases there if this device has incomplete identity information.','在官网查看已审核的跨版本变化；设备信息不足时可在官网手动选择版本。'],
 'fw.file':['Signed {m} OTA file','{m} 签名 OTA 文件'],'fw.g3_file':['ESP32 firmware file','ESP32 固件文件'],'fw.g3_esp32':['ESP32 firmware','ESP32 固件'],'fw.g3_screen':['Screen MCU firmware','屏幕 MCU 固件'],'fw.url':['Direct link (HTTP)','更新文件直链（HTTP）'],'fw.upload':['Upload and install','上传并升级'],'fw.download':['Download and install','下载并升级'],
-'fw.unsigned':['Allow unsigned firmware','允许未签名的固件'],'fw.unsigned_desc':['Rescue only. The image is still checked for this device.','仅用于救援；仍会检查是否适用于本设备。'],
+'fw.unsigned':['Allow unsigned ESP32 firmware','允许未签名 ESP32 固件'],'fw.unsigned_desc':['Skip signature verification only. The ESP32 image must still match this device hardware target and image format.','仅跳过签名验证；仍必须通过本机硬件目标和 ESP32 镜像格式校验。'],
 'fw.unsigned_confirm':['Unsigned firmware is not verified. Only continue if you trust the file.','未签名的固件不会校验来源，请确认文件可信后再继续。'],
 'fw.uploading':['Uploading {p}%','正在上传 {p}%'],'fw.progress':['Installing {p}%','正在安装 {p}%'],'fw.preview_done':['Preview only: no file was sent.','预览模式：未实际发送文件。'],
 'fw.hint_a1':['Choose an A1 OTA package from this project. The device restarts after verification.','请选择本项目的 A1 OTA 包，校验成功后自动重启。'],
