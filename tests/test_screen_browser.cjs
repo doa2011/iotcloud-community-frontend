@@ -19,7 +19,7 @@ function senseAck(){
 function sensePackFixture(){
  const raw=Buffer.alloc(1200);for(let i=0;i<raw.length;i++)raw[i]=i%251;const total=36+raw.length,pack=Buffer.alloc(total);
  pack.write('IOTSNS01',0,'ascii');pack.writeUInt32LE(total,8);pack.writeUInt16LE(1,12);
- pack.writeUInt16LE(1,16);pack.writeUInt16LE(2,18);pack.writeUInt16LE(2,20);pack.writeUInt16LE(0,22);
+ pack.writeUInt16LE(1,16);pack.writeUInt16LE(20,18);pack.writeUInt16LE(20,20);pack.writeUInt16LE(0,22);
  pack.writeUInt32LE(36,24);pack.writeUInt32LE(raw.length,28);pack.writeUInt32LE(crc(raw),32);raw.copy(pack,36);return pack;
 }
 const status=()=>({model:'daikin',hardware_model:'BRY88BBA15G',device_id:'aabbccddeeff',name:'Room air',version:'dev-dirty',wifi_connected:true,sensors:{co2:{valid:true,value:641,age_ms:0}},screen:{extension_supported:true,capabilities:1533|8192|4194304|8388608|16777216|33554432|67108864|268435456|1073741824,module:moduleState,settings:{display},settings_request:brightnessRequest,brightness:brightness(),layout_revision:scene.readUInt32LE(4),mcu_layout_revision:scene.readUInt32LE(4),storage:'owned',ota:{state:'empty',installable:false,gate:'bootloader_unverified'}}});
