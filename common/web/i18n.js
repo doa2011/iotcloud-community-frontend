@@ -131,6 +131,8 @@ const D={
 "screen.color_danger":["Alert", "警示色"],
 "screen.delete_page":["Delete page", "删除页面"],
 "screen.edit_layout":["Edit layout", "编辑布局"],
+"screen.edit_home_sensors":["Edit home sensors", "编辑主页传感器"],
+"screen.home_layout_locked":["The Sense home layout is fixed to match the screen. Only the three bottom sensor bindings can be changed.", "Sense 主页布局与实机固定一致，仅允许修改底部三个传感器的绑定类型；时钟、天气、位置和尺寸不可更改。"],
 "screen.undo":["Undo", "撤销"],
 "screen.resize":["Resize component", "调整组件尺寸"],
 "screen.save_device":["Save layout to device", "保存布局到设备"],
