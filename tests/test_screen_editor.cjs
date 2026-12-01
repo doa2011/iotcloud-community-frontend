@@ -508,7 +508,8 @@ test('G3 custom update source checks GitHub Pages manifests and downloads SHA256
   click('#g3CustomOtaCheck');await pending;
   assert.equal(urls.at(-1).url,'https://example.com/g3-ota/g3/beta/manifest.json');
   assert.equal(urls.at(-1).options.credentials,'omit');
-  const download=w.document.querySelector('#g3CustomOtaRows button');assert.ok(download);
+  const controls=w.document.querySelectorAll('#g3CustomOtaRows button');assert.equal(controls.length,2,'different-version MCU has download and direct install');
+  const download=controls[0];assert.ok(download);
   download.click();await pending;
   assert.equal(urls.at(-1).url,'https://example.com/g3-ota/g3/beta/screen.bin');
   assert.equal(urls.at(-1).options.credentials,'omit');

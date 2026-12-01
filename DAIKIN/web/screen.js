@@ -722,8 +722,11 @@ let sensePackBusy=false,sensePackLastStatus=null,sensePackNeedsRefresh=true;
 const sensePause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 function renderSensePack(){
  sensePackFile.disabled=sensePackBusy;
+ const resume=!!sensePackLastStatus?.active&&[6,7].includes(sensePackLastStatus.resource_state);
+ const key=resume?'screen.sense_pack_resume':'screen.sense_pack_install';
+ sensePackInstall.setAttribute('i18n',key);sensePackInstall.textContent=t(key);
  sensePackInstall.disabled=sensePackBusy||sensePackNeedsRefresh||!sensePackLastStatus?.supported||
-  !!sensePackLastStatus.active||sensePackLastStatus.resource_state!==0;
+  (!resume&&sensePackLastStatus.resource_state!==0);
  sensePackRead.disabled=sensePackBusy;
 }
 async function waitSenseReceipt(first,timeout=25000){
@@ -758,41 +761,60 @@ async function refreshSensePack(){
  if(!r.supported)throw Error(t('screen.sense_pack_unsupported'));
  renderSensePackStatus(r);return r;
 }
+function sameSenseTransfer(r,meta,session){
+ if(!r?.supported||!r.available||!r.session||(session!==undefined&&r.session!==session)||r.total!==meta.size||r.crc!==meta.crc32||!Number.isInteger(r.received)||r.received<16||r.received>meta.size)throw Error(t('screen.sense_pack_identity'));
+ return r.received;
+}
+async function freshSenseStatus(){
+ const prior=await command('screen.sense.receipt.get');
+ if(prior.state==='pending'){try{await waitSenseReceipt(prior);}catch(error){const settled=await command('screen.sense.receipt.get');if(settled.session!==prior.session||settled.request!==prior.request||!['timeout','mcu_rejected'].includes(settled.state))throw error;}}
+ await sensePause(650);
+ const r=await sensePackStatus();
+ if(!r.available||r.state!=='complete'||r.code!==0||(r.session===prior.session&&r.request===prior.request))throw Error(t('screen.sense_not_confirmed'));
+ return r;
+}
 async function installSensePack(){
  if(sensePackBusy)return;
  const file=sensePackFile.files?.[0];if(!file)throw Error(t('screen.sense_pack_choose'));
  const bytes=new Uint8Array(await file.arrayBuffer()),meta=window.SensePack?.validate(bytes);
  if(!meta)throw Error(t('screen.sense_pack_unsupported'));
  sensePackInfo.textContent=t('screen.sense_pack_valid',{entries:meta.entries,size:meta.size,crc:meta.crc32.toString(16).padStart(8,'0')});
- if(!await UI.confirm({title:t('screen.sense_pack_install'),body:t('screen.sense_pack_install_confirm'),ok:t('screen.sense_pack_install')}))return;
+ const resume=!!sensePackLastStatus?.active;
+ const actionKey=resume?'screen.sense_pack_resume':'screen.sense_pack_install';
+ if(!await UI.confirm({title:t(actionKey),body:t(resume?'screen.sense_pack_resume_confirm':'screen.sense_pack_install_confirm'),ok:t(actionKey)}))return;
  sensePackBusy=true;sensePackProgress.hidden=false;sensePackProgress.max=100;sensePackProgress.value=0;renderSensePack();
  try{
   let status=await sensePackStatus();
   if(!status.supported)throw Error(t('screen.sense_pack_unsupported'));
   renderSensePackStatus(status);
-  if(status.active)throw Error(t('screen.sense_pack_busy'));
-  if(status.resource_state!==0)throw Error(t('screen.sense_pack_occupied'));
-  sensePackState.textContent=t('screen.sense_pack_scanning');sensePackProgress.value=0;
-  status=await sensePackCommand('begin',{header:b64(bytes.subarray(0,16)),crc32:meta.crc32});
+  if(resume){status=await freshSenseStatus();if(!status.active||![6,7].includes(status.resource_state))throw Error(t('screen.sense_pack_identity'));sameSenseTransfer(status,meta);}
+  else{
+   if(status.active)throw Error(t('screen.sense_pack_busy'));
+   if(status.resource_state!==0)throw Error(t('screen.sense_pack_occupied'));
+   sensePackState.textContent=t('screen.sense_pack_scanning');sensePackProgress.value=0;
+   status=await sensePackCommand('begin',{header:b64(bytes.subarray(0,16)),crc32:meta.crc32});
+  }
+  const session=status.session;sameSenseTransfer(status,meta,session);
   renderSensePackStatus(status);
   const scanUntil=Date.now()+320000;
   while(status.resource_state===7&&Date.now()<scanUntil){
    sensePackProgress.value=Math.min(15,Math.round((status.scanned||0)*15/0x100000));
    sensePackState.textContent=t('screen.sense_pack_scan_progress',{scanned:status.scanned||0,total:0x100000});
-   await sensePause(650);status=await sensePackStatus();renderSensePackStatus(status);
+   await sensePause(650);status=await sensePackStatus();sameSenseTransfer(status,meta,session);renderSensePackStatus(status);
   }
   if(status.resource_state!==6)throw Error(status.resource_state===2?t('screen.sense_pack_occupied'):t('screen.sense_pack_scan_failed'));
   sensePackProgress.value=15;
-  for(let offset=16;offset<bytes.length;offset+=512){
+  for(let offset=sameSenseTransfer(status,meta,session);offset<bytes.length;){
    const chunk=bytes.subarray(offset,Math.min(bytes.length,offset+512));
-   const receipt=await sensePackCommand('chunk',{offset,bytes:b64(chunk)});
-   const expected=offset+chunk.length;
-   if(receipt.received!==expected)throw Error(t('screen.sense_pack_receipt_mismatch'));
+   const expected=offset+chunk.length;let receipt;
+   try{receipt=await sensePackCommand('chunk',{offset,bytes:b64(chunk)});}catch(error){receipt=await freshSenseStatus();if(sameSenseTransfer(receipt,meta,session)!==expected||!receipt.active||receipt.resource_state!==6)throw error;}
+   if(sameSenseTransfer(receipt,meta,session)!==expected||!receipt.active||receipt.resource_state!==6)throw Error(t('screen.sense_pack_receipt_mismatch'));
+   offset=expected;
    sensePackProgress.value=15+Math.round((expected-16)*80/(bytes.length-16));
    sensePackState.textContent=t('screen.sense_pack_upload_progress',{loaded:expected,total:bytes.length});
   }
-  const committed=await sensePackCommand('commit');
-  if(committed.resource_state!==1||committed.crc!==meta.crc32||committed.received!==bytes.length)
+  let committed;try{committed=await sensePackCommand('commit');}catch{committed=await freshSenseStatus();}
+  if(sameSenseTransfer(committed,meta,session)!==bytes.length||committed.resource_state!==1||committed.active)
    throw Error(t('screen.sense_pack_commit_failed'));
   renderSensePackStatus(committed);
   sensePackProgress.value=100;sensePackState.textContent=t('screen.sense_pack_done',{size:bytes.length,crc:meta.crc32.toString(16).padStart(8,'0')});
@@ -1199,7 +1221,7 @@ async function g3VerifiedAsset(a){
 function customUpdatePanel(){
  const zh=()=>I18N.lang!=='en',tr=(en,cn)=>zh()?cn:en;
  const officialBase='https://phicomm-io.github.io',senseBase='https://doa2011.github.io/g3-ota/';
- const preset=h('select',{id:'g3UpdateSource'},h('option',{value:'official'},tr('Official update source','官方更新源')),h('option',{value:'sense'},tr('Sense HD / G3 OTA Pages','Sense HD / G3 OTA Pages')),h('option',{value:'custom'},tr('Custom source','自定义升级源')));
+ const preset=h('select',{id:'g3UpdateSource'},h('option',{value:'official'},tr('Official screen resources','官方屏幕资源')),h('option',{value:'sense'},tr('Sense HD / G3 OTA Pages','Sense HD / G3 OTA Pages')),h('option',{value:'custom'},tr('Custom source','自定义升级源')));
  const source=input(senseBase,'url',{id:'g3CustomOtaSource',placeholder:'https://example.com/',maxLength:400});
  const channel=h('select',{id:'g3CustomOtaChannel'},...['stable','beta','dev'].map(v=>h('option',{value:v},v)));channel.value='dev';
  let saved={preset:'sense',source:senseBase,channel:'dev'};
@@ -1224,7 +1246,7 @@ function customUpdatePanel(){
  const panel=h('section',{class:'card stack',hidden:true,id:'g3CustomOta'},
   h('h2',{},tr('G3 update sources','G3 升级源')),
   h('label',{class:'field'},h('span',{},tr('Source','升级来源')),preset),sourceRow,channelRow,check,state,rows,
-  h('p',{class:'help'},tr('Verify downloads here. Signed ESP32 updates can also be installed directly; use the local upload below for screen MCU files.','在此校验并下载固件。签名 ESP32 支持直接安装，屏幕 MCU 固件可在下方本地上传。')));
+  h('p',{class:'help'},tr('Verify downloads here. Signed ESP32 updates can also be installed directly; screen MCU updates can also be installed directly.','在此校验并下载固件。签名 ESP32 支持直接安装，屏幕 MCU 也支持直接安装。')));
  function versionFor(kind){return kind==='esp32'?current.version:['mcu','firmware'].includes(kind)?(current.screen?.mcu_version||current.mcu_version||'').replace(/^iotcloud-screen-/,''):null;}
  function saveDownload(bytes,name){
   const url=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'})),a=h('a',{href:url,download:name});
@@ -1284,6 +1306,14 @@ function customUpdatePanel(){
      if(r.status!==202){let detail='';try{const reply=await DeviceAuth.decodeResponse(r);detail=[reply.code,reply.message].filter(Boolean).join(' · ');}catch{}throw Error('OTA HTTP '+r.status+(detail?' · '+detail:''));}
      state.textContent=tr('ESP32 accepted; reconnect after reboot.','ESP32 已接受升级，请重启后重新连接。');
     }catch(error){state.textContent=error.message;throw error;}finally{busy=false;check.disabled=false;download.disabled=false;}
+   });controls.append(install);
+  }
+  if((kind==='mcu'||kind==='firmware')&&installed!==version){
+   const install=h('button',{class:'btn',type:'button'},tr('Install MCU','安装 MCU'));
+   install.onclick=()=>UI.run(install,async()=>{
+    if(busy||generationAtRender!==generation||UI.identityChanged)return;
+    busy=true;check.disabled=true;download.disabled=true;
+    try{await installFirmware(async()=>{const bytes=await g3Read(url,size);if(bytes.length!==size||await g3Sha256(bytes)!==sha256)throw Error(tr('Asset size or SHA256 mismatch','资源大小或 SHA256 校验失败'));if(generationAtRender!==generation||UI.identityChanged)throw Error('Update selection changed');return {bytes,sha256};});state.textContent=otaState.textContent;}catch(error){state.textContent=error.message;throw error;}finally{busy=false;check.disabled=false;download.disabled=false;}
    });controls.append(install);
   }
   const label=displayName||({esp32:'ESP32 firmware',mcu:'Screen MCU firmware',sense:tr('Sense HD resources','Sense HD 资源'),font:tr('Font resource','字库资源'),firmware:tr('Screen MCU firmware','屏幕 MCU 固件')}[kind]||kind);

@@ -537,8 +537,8 @@ function firmwarePage(dev){
   comparison.href=link.href;
  }
  I18N.onChange(comparisonLink);comparisonLink();
- const online=h('section',{class:'card stack',hidden:isG3||!UI.caps?.actions?.includes('ota.sources.get')});
- if(!isG3&&!online.hidden){
+ const online=h('section',{class:'card stack',hidden:!UI.caps?.actions?.includes('ota.sources.get')});
+ if(!online.hidden){
   const sources=h('div',{class:'row',id:'otaSources'}),latest=h('p',{class:'help'});
   const notes=h('button',{class:'btn',type:'button',hidden:true},t('fw.notes'));
   const notesText=h('pre',{class:'help',hidden:true,style:'white-space:pre-wrap;max-height:24rem;overflow:auto'});
@@ -642,9 +642,9 @@ function firmwarePage(dev){
  });
  onSubmit(urlForm,()=>api('/ota',{url:url.value}),'fw.url_started');
  const fileLabel=fileForm.querySelector('.field>span');I18N.onChange(()=>{fileLabel.textContent=t(isG3?'fw.g3_file':'fw.file',{m:dev.model});});
- return {el:h('div',{class:'stack'},pageHead('nav.firmware','fw.lead'),sum,...(mcu?[mcu.el]:[]),...(isG3?[]:[card('fw.compare_title',null,h('p',{class:'help',i18n:'fw.compare_help'}),comparison),online]),custom?.el,
+ return {el:h('div',{class:'stack'},pageHead('nav.firmware','fw.lead'),sum,...(mcu?[mcu.el]:[]),...(isG3?[]:[card('fw.compare_title',null,h('p',{class:'help',i18n:'fw.compare_help'}),comparison)]),online,custom?.el,
   card('fw.install',null,...(isG3?[h('h3',{i18n:'fw.g3_esp32'},t('fw.g3_esp32'))]:[]),picker,h('div',{style:'margin-top:16px'},fileForm,urlForm),h('div',{class:'stack',style:'margin-top:20px'},prog,state,cancel),...(screenFirmware?[h('h3',{i18n:'fw.g3_screen'},t('fw.g3_screen')),screenFirmware]:[]),info(dev.otaHintKey))),
-  capabilities(caps){if(conversion&&caps.ota_variant_conversion!=='full-to-hub'){conversionInput.checked=false;conversion.remove();conversionMode();}if(!isG3)online.hidden=!caps.actions?.includes('ota.sources.get');installCapabilities(caps);},
+  capabilities(caps){if(conversion&&caps.ota_variant_conversion!=='full-to-hub'){conversionInput.checked=false;conversion.remove();conversionMode();}online.hidden=!caps.actions?.includes('ota.sources.get');installCapabilities(caps);},
   status(s){identity=s;custom?.status(s);comparisonLink();if(mcu)mcu.refresh().catch(()=>{});sum.replaceChildren(summary([['fw.version',h('span',{class:'num'},firmwareDisplay(s))],['fw.state',t('s.'+(s.ota_state||'idle'))],s.ota_error?['fw.error',h('span',{class:'badge bad'},s.ota_error)]:null]));
    cancel.hidden=!UI.caps?.actions?.includes('ota.cancel')||!s.ota_active||s.ota_mode==='committing';
    if(s.ota_active){prog.value=s.ota_progress;state.textContent=t('fw.progress',{p:s.ota_progress});}}};

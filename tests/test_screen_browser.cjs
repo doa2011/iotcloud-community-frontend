@@ -10,7 +10,7 @@ function senseSnapshot(){return {supported:true,available:true,session:88,reques
 function senseStart(op,params={}){sense.request++;sense.state='pending';sensePending={op,params};return senseSnapshot();}
 function senseAck(){
  assert(sensePending);const {op,params}=sensePending;
- if(op==='begin'){const header=Buffer.from(params.header,'base64');sense.total=header.readUInt32LE(8);sense.expectedCrc=params.crc32;sense.received=16;sense.resource_state=7;sense.active=true;sense.scanned=0;}
+ if(op==='begin'){const header=Buffer.from(params.header,'base64');sense.total=header.readUInt32LE(8);sense.expectedCrc=params.crc32;sense.crc=params.crc32;sense.received=16;sense.resource_state=7;sense.active=true;sense.scanned=0;}
  else if(op==='query'){if(sense.resource_state===7){sense.scanned=0x100000;sense.resource_state=6;sense.active=true;}}
  else if(op==='chunk'){const bytes=Buffer.from(params.bytes,'base64');assert.equal(params.offset,sense.received);sense.received+=bytes.length;}
  else if(op==='commit'){sense.resource_state=1;sense.active=false;sense.crc=sense.expectedCrc;}
@@ -90,16 +90,18 @@ const server=http.createServer(async(req,res)=>{
   await page.goto('http://127.0.0.1:'+server.address().port+'/#settings/screen');await page.waitForFunction(()=>document.querySelector('#screenEditor')?.hidden===false,null,{timeout:10000}).catch(async e=>{console.error({errors,writes,debug:await page.evaluate(()=>({text:document.body.textContent.slice(-1800),state:UI.state,caps:UI.caps}))});throw e;});
   await page.evaluate(lang=>{I18N.set(lang);document.querySelectorAll('#screenEditor details').forEach(d=>d.open=true);},lang);
   await page.locator('#screenTab_resources').click();
+   const sensePack=sensePackFixture(),resume=width===1280;
+   if(resume)Object.assign(sense,{active:true,resource_state:6,total:sensePack.length,received:32,crc:crc(sensePack),expectedCrc:crc(sensePack)});
    await page.locator('#screenSensePackRead').click();
    await page.waitForFunction(()=>!document.querySelector('#screenSensePackInstall').disabled);
-   const sensePack=sensePackFixture();
    await page.locator('#screenSensePackFile').setInputFiles({name:'test-sense.pack',mimeType:'application/octet-stream',buffer:sensePack});
    await page.locator('#screenSensePackInstall').click();
    await page.locator('dialog button.primary').click();
    await page.waitForFunction(()=>/installed|安装完成/.test(document.querySelector('#screenSensePackState').textContent));
    assert.equal(sense.resource_state,1);assert.equal(sense.received,sensePack.length);assert.equal(sense.crc,crc(sensePack));
    assert.equal(await page.locator('#screenSensePackInstall').isDisabled(),true);
-   assert.equal(writes.filter(w=>w.action==='screen.sense.begin').length,1);
+   assert.equal(writes.filter(w=>w.action==='screen.sense.begin').length,resume?0:1);
+   assert.equal(writes.find(w=>w.action==='screen.sense.chunk').params.offset,resume?32:16);
    assert.equal(writes.filter(w=>w.action==='screen.sense.chunk').length,1);
    assert.equal(writes.filter(w=>w.action==='screen.sense.commit').length,1);
    if(process.env.SCREEN_BROWSER_POLICY_ONLY){
