@@ -526,7 +526,7 @@ for(const [mcu,mode] of [
   click('#screenFirmwareInstall');for(let i=0;i<12;i++)await flush();
   const failed=mode==='read-error',starts=writes.filter(v=>v.action==='screen.update.start'),installs=writes.filter(v=>v.action==='screen.update.install');
   assert.equal(uploads,1);assert.equal(starts.length,failed?1:1);
-  assert.deepEqual(starts[0].params,mcu==='community'?{mode:'stage'}:{mode:'factory-bootstrap',sha256:sha});
+  assert.deepEqual(JSON.parse(JSON.stringify(starts[0].params)),mcu==='community'?{mode:'stage'}:{mode:'factory-bootstrap',sha256:sha});
   assert.equal(installs.length,mcu==='community'&&!failed?1:0);
   if(installs.length)assert.equal(installs[0].params.sha256,sha);
   assert.match(w.document.querySelector('#screenOtaState').textContent,failed?/failed/:/installed and running/);
@@ -561,8 +561,8 @@ test('screen MCU reboot uses the existing bounded PD12 power-cycle command',asyn
   w.ScreenUI.status({hardware_model:'BRY88BBA15G',screen:{module:{supported:true,available:true}}});
   w.UI.confirm=async()=>true;
   const original=w.command;w.command=async(action,params={})=>{writes.push({action,params});if(action==='screen.module.set')return {request:42};return original(action,params);};
-  click('[data-i18n="screen.reboot"]');await flush();
-  assert.deepEqual(writes.at(-1),{action:'screen.module.set',params:{set_high:false,duration_ms:1500}});
+  click('button[data-i18n="screen.reboot"]');await flush();
+  assert.deepEqual(JSON.parse(JSON.stringify(writes.at(-1))),{action:'screen.module.set',params:{set_high:false,duration_ms:1500}});
   assert.match(item.textContent,/Restart accepted|重启命令已接受/);
   assert.equal(writes.some(x=>x.action==='screen.reboot'),false);
  }finally{dom.window.close();}
