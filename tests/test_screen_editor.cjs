@@ -462,6 +462,15 @@ test('startup control protects fault recovery, offline MCU and active OTA, and r
  }finally{dom.window.close();}
 });
 
+test('G3 clock preview shows one numeral per split-flap card',async()=>{
+ const {dom,w}=fixture();try{
+  await w.ScreenUI.load();
+  const preset=w.document.querySelector('#screenRestoreDefaults');assert.ok(preset);
+  preset.click();for(let i=0;i<8;i++)await new Promise(setImmediate);
+  const clock=w.document.querySelector('.screen-sense-clock');assert.ok(clock);
+  assert.deepEqual([...clock.querySelectorAll('.screen-flip-unit')].map(el=>el.textContent),['18','42','36']);
+ }finally{dom.window.close();}
+});
 test('G3 firmware page owns the local screen-MCU installer, not the Screen > Resources tab',()=>{
  const {dom,w}=fixture();try{
   assert.equal(w.document.querySelector('#screenPanel_resources #screenOta'),null);

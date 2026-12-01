@@ -607,7 +607,7 @@ function firmwarePage(dev){
   h('div',{class:'form-actions'},h('button',{class:'btn primary',type:'submit'},h('span',{i18n:'fw.download'}))));
  const picker=seg([['file','fw.tab_file'],['url','fw.tab_url']],v=>{fileForm.hidden=v!=='file';urlForm.hidden=v!=='url';});
  function installCapabilities(caps){
-  if(isG3){picker.hidden=true;fileForm.hidden=!caps?.actions?.includes('ota.start');urlForm.hidden=true;return;}
+  if(isG3){picker.hidden=true;fileForm.hidden=caps?.ota_upload===false;urlForm.hidden=true;return;}
   const urlOnly=caps?.ota_upload===false;
   picker.set(urlOnly?'url':'file');
   fileForm.hidden=urlOnly;urlForm.hidden=!urlOnly;

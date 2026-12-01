@@ -375,7 +375,7 @@ function weatherPreview(it){
  return body;
 }
 function senseFlipClockPreview(){
- const unit=value=>h('div',{class:'screen-flip-unit'},h('span',{class:'screen-flip-top'},value),h('span',{class:'screen-flip-bottom'},value));
+ const unit=value=>h('div',{class:'screen-flip-unit'},h('span',{class:'screen-flip-value'},value));
  return h('div',{class:'screen-sense-clock'},unit('18'),h('span',{class:'screen-flip-separator'},':'),unit('42'),h('span',{class:'screen-flip-separator'},':'),unit('36'));
 }
 function preview(it){
@@ -1119,7 +1119,7 @@ async function linkRefresh(load=false){const d=await command('screen.link.get');
 const linkSection=section('screen.link',h('p',{class:'help',i18n:'screen.link_help'}),fieldRow('screen.link_mode',linkMode),fieldRow('screen.link_rate',linkRate),fieldRow('screen.link_maximum',linkMaximum),fieldRow('screen.link_apply',linkApply),h('div',{class:'row'},button('screen.load',()=>linkRefresh(true),{id:'screenLinkLoad'}),button('common.save',async()=>{await command('screen.link.set',{mode:linkMode.value,rate:Number(linkRate.value),max_rate:Number(linkMaximum.value),apply_now:linkApply.checked});await linkRefresh();},{id:'screenLinkSave'})),linkState);linkSection.id='screenLink';
 layout.id='screenLayout';reminder.id='screenReminders';weather.id='screenWeather';ota.id='screenOta';ota.open=true;
 const tabBar=h('div',{class:'screen-tabs',role:'tablist','aria-label':t('screen.title_main')}),tabPanels=h('div',{class:'screen-tab-panels'});
-const screenTabs={layout:[layout],appearance:[appearanceSection],display:[remotePageSection,languageSection,brightness,displayPolicy],album:[albumSection],services:[pushSection,cameraSection,weather,reminder,calibrationSection],resources:[recoverySection,sensePackSection,fontSection],advanced:[linkSection,moduleControl],diagnostics:[diagnosticSection]};
+const screenTabs={layout:[layout],appearance:[appearanceSection],display:[remotePageSection,languageSection,brightness,displayPolicy],album:[albumSection],services:[pushSection,cameraSection,weather,reminder,calibrationSection],resources:[recoverySection,fontSection,sensePackSection],advanced:[linkSection,moduleControl],diagnostics:[diagnosticSection]};
 function showScreenTab(key,focus=false){
  for(const [k]of Object.entries(screenTabs)){const active=k===key,button=document.querySelector('#screenTab_'+k),panel=document.querySelector('#screenPanel_'+k);button.setAttribute('aria-selected',String(active));button.tabIndex=active?0:-1;panel.hidden=!active;if(active&&focus)button.focus();}
  // Load the persisted sleep policy automatically when its tab is opened.
@@ -1224,7 +1224,7 @@ function customUpdatePanel(){
  const panel=h('section',{class:'card stack',hidden:true,id:'g3CustomOta'},
   h('h2',{},tr('G3 update sources','G3 升级源')),
   h('label',{class:'field'},h('span',{},tr('Source','升级来源')),preset),sourceRow,channelRow,check,state,rows,
-  h('p',{class:'help'},tr('Sources are download-only. Download and verify a file here, then use the local ESP32 or screen-MCU upload below.','升级源仅用于检查和下载。下载并校验文件后，请在下方使用 ESP32 或屏幕 MCU 本地上传。')));
+  h('p',{class:'help'},tr('Verify downloads here. Signed ESP32 updates can also be installed directly; use the local upload below for screen MCU files.','在此校验并下载固件。签名 ESP32 支持直接安装，屏幕 MCU 固件可在下方本地上传。')));
  function versionFor(kind){return kind==='esp32'?current.version:['mcu','firmware'].includes(kind)?(current.screen?.mcu_version||current.mcu_version||'').replace(/^iotcloud-screen-/,''):null;}
  function saveDownload(bytes,name){
   const url=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'})),a=h('a',{href:url,download:name});
@@ -1268,8 +1268,26 @@ function customUpdatePanel(){
     saveDownload(bytes,filename);
    }finally{busy=false;check.disabled=false;download.disabled=false;}
   });
+  const controls=h('div',{class:'row'},download);
+  if(kind==='esp32'&&format==='signed'&&installed!==version){
+   const install=h('button',{class:'btn',type:'button'},tr('Install signed ESP32','安装签名 ESP32'));
+   install.onclick=()=>UI.run(install,async()=>{
+    if(busy||generationAtRender!==generation||UI.identityChanged)return;
+    if(!await UI.confirm({title:tr('Install signed ESP32','安装签名 ESP32'),body:version+' · '+tr('Keep power connected. Device signature validation is required.','保持供电，设备将强制验证签名。'),ok:tr('Install','安装')}))return;
+    if(busy||generationAtRender!==generation||UI.identityChanged)return;
+    busy=true;check.disabled=true;download.disabled=true;
+    try{
+     const bytes=await g3Read(url,size);
+     if(bytes.length!==size||await g3Sha256(bytes)!==sha256)throw Error(tr('Asset size or SHA256 mismatch','资源大小或 SHA256 校验失败'));
+     if(generationAtRender!==generation||UI.identityChanged)return;
+     const r=await deviceFetch('/api/v1/ota/upload',{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:bytes});
+     if(r.status!==202){let detail='';try{const reply=await DeviceAuth.decodeResponse(r);detail=[reply.code,reply.message].filter(Boolean).join(' · ');}catch{}throw Error('OTA HTTP '+r.status+(detail?' · '+detail:''));}
+     state.textContent=tr('ESP32 accepted; reconnect after reboot.','ESP32 已接受升级，请重启后重新连接。');
+    }catch(error){state.textContent=error.message;throw error;}finally{busy=false;check.disabled=false;download.disabled=false;}
+   });controls.append(install);
+  }
   const label=displayName||({esp32:'ESP32 firmware',mcu:'Screen MCU firmware',sense:tr('Sense HD resources','Sense HD 资源'),font:tr('Font resource','字库资源'),firmware:tr('Screen MCU firmware','屏幕 MCU 固件')}[kind]||kind);
-  rows.append(h('div',{class:'stack'},h('b',{},label),detail,hash,h('div',{class:'row'},download)));
+  rows.append(h('div',{class:'stack'},h('b',{},label),detail,hash,controls));
  }
  check.onclick=()=>UI.run(check,async()=>{
   const token=++generation;rows.replaceChildren();state.textContent=tr('Checking…','检查中…');

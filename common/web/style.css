@@ -446,11 +446,9 @@ pre{overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;bac
 /* HTC Sense home preview: flip-clock units and a full-canvas weather layer. */
 #screenEditor .screen-chrome{z-index:3}#screenEditor .screen-page-dot{z-index:4}
 #screenEditor .screen-sense-clock{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:1.4%;padding:3.2%;pointer-events:none}
-#screenEditor .screen-flip-unit{position:relative;display:grid;grid-template-rows:1fr 1fr;flex:1;max-width:25%;height:76%;overflow:hidden;border:1px solid rgba(224,238,229,.18);border-radius:2.2cqw;background:linear-gradient(180deg,#394a40 0 49.4%,#17251e 50.6% 100%);box-shadow:0 1.2cqw 2.8cqw rgba(0,0,0,.28);color:#f3f6ec;font-family:Arial,sans-serif;font-weight:500}
+#screenEditor .screen-flip-unit{position:relative;display:flex;align-items:center;justify-content:center;flex:1;max-width:25%;height:76%;overflow:hidden;border:1px solid rgba(224,238,229,.18);border-radius:2.2cqw;background:linear-gradient(180deg,#394a40 0 49.4%,#17251e 50.6% 100%);box-shadow:0 1.2cqw 2.8cqw rgba(0,0,0,.28);color:#f3f6ec;font-family:Arial,sans-serif;font-weight:500}
 #screenEditor .screen-flip-unit::after{content:"";position:absolute;left:0;right:0;top:50%;height:1px;background:rgba(5,13,9,.65);box-shadow:0 1px rgba(255,255,255,.08)}
-#screenEditor .screen-flip-top,#screenEditor .screen-flip-bottom{display:flex;align-items:center;justify-content:center;overflow:hidden;font-size:17cqw;line-height:1;letter-spacing:-.8cqw}
-#screenEditor .screen-flip-top{align-items:flex-end;padding-bottom:.3cqw;background:linear-gradient(180deg,rgba(255,255,255,.04),transparent)}
-#screenEditor .screen-flip-bottom{align-items:flex-start;padding-top:.3cqw;background:linear-gradient(180deg,rgba(0,0,0,.08),transparent)}
+#screenEditor .screen-flip-value{font-size:17cqw;line-height:1;letter-spacing:-.8cqw;white-space:nowrap}
 #screenEditor .screen-flip-separator{flex:0 0 auto;color:#e6eee5;font-size:7cqw;font-weight:400;line-height:1;text-shadow:0 .5cqw 1cqw rgba(0,0,0,.4)}
 #screenEditor .screen-sense-weather-layer{position:absolute;inset:0;z-index:2;overflow:hidden;pointer-events:none;opacity:.42}
 #screenEditor .screen-sense-cloud{position:absolute;display:block;width:38%;height:8%;border-radius:99px;background:linear-gradient(180deg,rgba(248,252,249,.9),rgba(179,203,206,.62));filter:blur(.35cqw);box-shadow:0 1.2cqw 3cqw rgba(184,217,222,.16);animation:sense-cloud-drift 22s linear infinite}
