@@ -100,6 +100,9 @@ const server=http.createServer(async(req,res)=>{
    for(const [key,value] of Object.entries(expected))assert(Math.abs(homeGeometry[name][key]-value)<0.3,name+'.'+key+': '+homeGeometry[name][key]+' != '+value);
   assert.equal(await page.locator('.screen-sense-weather-preview').count(),1);
   assert.equal(await page.locator('.screen-sense-home-sensor').count(),3);
+  assert.equal(await page.locator('#screenHomeLayoutHint').isVisible(),true);
+  await page.locator('#screenGrid [data-component="2"]').click();
+  assert.equal(await page.locator('[data-component-field="binding"]').isDisabled(),true);
   await page.locator('#screenEdit').click();await page.locator('#screenGrid [data-component="2"]').click();
   assert.equal(await page.locator('#screenAddType').isDisabled(),true);
   assert.equal(await page.locator('#screenAddItem').isDisabled(),true);

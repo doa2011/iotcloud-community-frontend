@@ -71,8 +71,8 @@ jobs:
           node tests/test_m1_pressure.cjs
       - uses: actions/checkout@v4
         with:
-          repository: phicomm-io/iotcloud-bry88bba15g-screenmcu
-          ref: 07b78366564ba7f73db765c264e002bd2451c1ea
+          repository: doa2011/iotcloud-bry88bba15g-screenmcu
+          ref: fe513a5c765b515e05b8dfb576c9b4651281f22e
           path: build/screen-source
       - uses: actions/checkout@v4
         with:

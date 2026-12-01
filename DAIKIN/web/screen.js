@@ -222,7 +222,7 @@ function layoutRestoreMessage(key,vars){layoutRestoreState.dataset.message='1';l
 function renderLayoutRecovery(){
  const backup=getLayoutBackup();
  restoreDefaultsButton.disabled=layoutRestoreBusy||loading||appearanceBusy||!scene||lastStatus?.layout_defaults_restore_supported!==true;
- restoreCustomButton.disabled=layoutRestoreBusy||loading||appearanceBusy||!scene||!backup?.record;
+ restoreCustomButton.disabled=layoutRestoreBusy||loading||appearanceBusy||!scene||!backup?.record||!!senseHomeSlots(scene);
  exportLayoutBackupButton.disabled=layoutRestoreBusy||!backup?.record;
  if(!layoutRestoreState.dataset.message){
   layoutRestoreState.textContent=backup?.record
@@ -495,7 +495,7 @@ function componentForm(){
   fields.binding3=select(['temperature','humidity','co2','pm25','tvoc','formaldehyde'].map((v,i)=>[i,'m.'+v]),it.binding3||0);
  }
  for(const [key,control] of Object.entries(fields)){
-  control.dataset.componentField=key;control.disabled=home?!homeSensor||key!=='binding':!editing||(key==='points'&&!(lastStatus?.capabilities&65536))||(key==='hide_title'&&!(lastStatus?.capabilities&8192))||(key==='value_mode'&&!(lastStatus?.capabilities&128));
+  control.dataset.componentField=key;control.disabled=home?(!editing||!homeSensor||key!=='binding'):!editing||(key==='points'&&!(lastStatus?.capabilities&65536))||(key==='hide_title'&&!(lastStatus?.capabilities&8192))||(key==='value_mode'&&!(lastStatus?.capabilities&128));
   control.onchange=()=>change(()=>{it[key]=key==='hide_title'?+control.checked:['title','unit','text'].includes(key)?control.value:Number(control.value);if(key==='binding'&&![4,6].includes(it.binding))it.value_mode=0;if(homeSensor&&key==='binding'){it.title=bindingName(it.binding);it.unit=unitNames[it.binding]||'';it.value_mode=0;}if(key==='chart'){it.type=it.chart===3?4:it.chart===6?5:3;if([4,5,6].includes(it.chart)){it.binding=6;it.additive=1;it.series_count=3;it.unit='W';}else{it.additive=0;it.series_count=[1,2].includes(it.chart)?2:1;}}});
   itemForm.append(fieldRow('screen.'+key,control));
  }
@@ -549,8 +549,8 @@ const wallpaperFile=input('','file',{id:'screenWallpaperFile',accept:'.bwp,image
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 function componentStyle(it){
  const colors=A.widgetColors(appearance,it),p=A.resolve(appearance),image=appearance.wallpaper!=='none'&&(appearance.wallpaper!=='custom'||customPreview?.crc===appearance.custom_crc),hex=colors.background;
- const alpha=A.surface(appearance,it,image)/100,rgb=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)).join(',');
  const home=senseHomeSlots(scene),fixed=!!home&&it.page===0;
+ const alpha=fixed?0:A.surface(appearance,it,image)/100,rgb=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)).join(',');
  const geometry=fixed?senseHomeBox(it):(it.type===8&&it.x===0&&it.w===4?screenBox(0,screenGeometry.top+it.y*screenGeometry.row,480,it.h*screenGeometry.row-screenGeometry.gap):componentBox(it));
  const border=fixed?(it.type===1&&it.y<5?'border:0;border-right:1px solid '+colors.unit+'80':'border:0'):'border:'+(it.type===8?0:1)+'px solid '+(image&&it.type!==8?p.line+'66':'transparent');
  return geometry+';'+Object.entries(colors).map(([k,v])=>'--component-'+k+':'+v).join(';')+';background:rgba('+rgb+','+alpha+');'+border;
