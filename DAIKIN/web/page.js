@@ -269,6 +269,7 @@ UI.start({model:'BRY88AX151K',kindKey:'daikin.kind',icon:'air',factoryReset:true
  groups:[['grp.network',['network','mqtt']],['grp.device',['device','screen','binding']],['grp.system',['firmware','diagnostics','maintenance']]],
  nav:{screen:'screen.title_main',network:'nav.wifi',mqtt:'nav.mqtt',device:'nav.general',binding:'nav.permission',firmware:'nav.firmware',diagnostics:'nav.diagnostics',maintenance:'nav.maintenance'},
  pages:{device:{},screen:{available:()=>!!globalThis.ScreenUI&&!!UI.caps?.actions?.includes('screen.layout.get'),show:()=>globalThis.ScreenUI?.enter()},binding:{show:async(options={})=>{const next=await api('/binding/status',undefined,options);if(options.current?.()===false)return;status=next;renderPeers();}}},
+ menuVisibility:true,diagExtra:()=>globalThis.ScreenUI?.runtimeLogPanel?.(),maintenanceExtra:()=>globalThis.ScreenUI?.screenRebootItem?.(),
  diagnosticStatus:(_business,diagnostic)=>co2Editor.status(diagnostic,Math.max(0,performance.now()-receivedAt)),
  diagGroups:[['diag.g_sensor',['sensors','co2_diagnostics','formaldehyde_present','pm_sensor','hardware_model']]],onStatus:render});
 I18N.onChange(()=>{if(snapshot)render(snapshot);renderPeers();});
