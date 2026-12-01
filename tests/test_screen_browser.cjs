@@ -90,6 +90,7 @@ const server=http.createServer(async(req,res)=>{
   await page.goto('http://127.0.0.1:'+server.address().port+'/#settings/screen');await page.waitForFunction(()=>document.querySelector('#screenEditor')?.hidden===false,null,{timeout:10000}).catch(async e=>{console.error({errors,writes,debug:await page.evaluate(()=>({text:document.body.textContent.slice(-1800),state:UI.state,caps:UI.caps}))});throw e;});
   await page.evaluate(lang=>{I18N.set(lang);document.querySelectorAll('#screenEditor details').forEach(d=>d.open=true);},lang);
 
+   await page.locator('#screenTab_resources').click();
    const sensePack=sensePackFixture(),resume=width===1280;
    if(resume)Object.assign(sense,{active:true,resource_state:6,total:sensePack.length,received:32,crc:crc(sensePack),expectedCrc:crc(sensePack)});
    await page.locator('#screenSensePackRead').click();
