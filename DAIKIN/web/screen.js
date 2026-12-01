@@ -405,14 +405,17 @@ function senseFlipClockPreview(){
 function senseHomeWeatherPreview(){
  const node=h('div',{class:'screen-sense-weather-preview',style:'position:absolute;inset:0'});
  const weather=lastStatus?.weather||{},good=weather.valid&&!weather.expired;
- const icon=h('div',{class:'screen-weather-icon',style:'position:absolute;left:25.4464%;top:4.9505%;width:49.1071%;height:54.4554%'});
+ const icon=h('div',{class:'screen-weather-icon',style:'position:absolute;left:25.4464%;top:1.9802%;width:49.1071%;height:54.4554%'});
  icon.innerHTML=weatherIcon();
- const part=(cls,value,left,top,width,height,size)=>h('span',{class:cls,style:'position:absolute;left:'+left+'%;top:'+top+'%;width:'+width+'%;height:'+height+'%;font-size:'+size/480*100+'cqw;line-height:1.12;text-align:center;overflow:hidden'},value);
+ // Mirror sense_home_weather() in MCU ui.c: icon y=8, location/temperature
+ // y=h-110, condition y=h-62. Reset generic weather-card margins because
+ // these absolute coordinates already include the complete MCU placement.
+ const part=(cls,value,left,top,width,height,size)=>h('span',{class:cls,style:'position:absolute;left:'+left+'%;top:'+top+'%;width:'+width+'%;height:'+height+'%;font-size:'+size/480*100+'cqw;line-height:1.12;text-align:center;margin:0;overflow:hidden'},value);
  const location=weather.location||'成都',temperature=good&&(weather.fields&1)?Math.round(weather.temperature)+'°':'26°';
  const condition=good&&weather.text?weather.text:'晴间多云';
- node.append(icon,part('screen-widget-label',location,2.6786,69.802,47.3214,10.396,32),
-  part('screen-weather-temperature',temperature,50,69.802,47.3214,21.782,88),
-  part('screen-weather-condition',condition,2.6786,81.6832,47.3214,10.396,32));
+ node.append(icon,part('screen-widget-label',location,0,72.7723,50,10.396,32),
+  part('screen-weather-temperature',temperature,50,72.7723,50,25.7426,88),
+  part('screen-weather-condition',condition,0,84.6535,50,10.396,32));
  return node;
 }
 function senseHomeSensorPreview(it){
