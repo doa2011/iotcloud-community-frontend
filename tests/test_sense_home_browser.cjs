@@ -111,6 +111,13 @@ const server=http.createServer(async(req,res)=>{
   });
   for(const [name,expected] of Object.entries({hour:{x:39,y:94,w:195,h:150},minute:{x:246,y:94,w:195,h:150},seconds:{x:383,y:199,w:58,h:45}}))
    for(const [key,value] of Object.entries(expected))assert(Math.abs(clockParts[name][key]-value)<0.3,'clock '+name+'.'+key+': '+clockParts[name][key]+' != '+value);
+  const weatherParts=await page.evaluate(()=>{
+   const g=document.querySelector('#screenGrid').getBoundingClientRect(),root=document.querySelector('#screenGrid [data-component="5"] .screen-sense-weather-preview');
+   const box=selector=>{const r=root.querySelector(selector).getBoundingClientRect();return {x:(r.x-g.x)*480/g.width,y:(r.y-g.y)*854/g.height,w:r.width*480/g.width,h:r.height*854/g.height};};
+   return {icon:box('.screen-weather-icon'),location:box('.screen-widget-label'),temperature:box('.screen-weather-temperature'),condition:box('.screen-weather-condition')};
+  });
+  for(const [name,expected] of Object.entries({icon:{x:130,y:300,w:220,h:220},location:{x:28,y:562,w:212,h:42},temperature:{x:240,y:562,w:212},condition:{x:28,y:610,w:212,h:42}}))
+   for(const [key,value] of Object.entries(expected))assert(Math.abs(weatherParts[name][key]-value)<0.3,'weather '+name+'.'+key+': '+weatherParts[name][key]+' != '+value);
   assert.equal(await page.locator('#screenHomeLayoutHint').isVisible(),true);
   await page.locator('#screenGrid [data-component="2"]').click();
   assert.equal(await page.locator('[data-component-field="binding"]').isDisabled(),true);
