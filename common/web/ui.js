@@ -277,10 +277,29 @@ function renderBanners(s,lost){
  if(s.ap_active&&!s.wifi_connected)add('warn','wifi',t('banner.hotspot',{n:s.ap_name}));
 }
 function settingsAvailable(key){return !!UI.pages[key]&&UI.pages[key].available?.()!==false&&(!UI.caps?.hub_remote||key==='diagnostics'&&UI.caps.actions?.includes('diagnostics.get'));}
+function menuStorageKey(dev){const id=String(UI.caps?.device_id||UI.caps?.hardware_model||dev.model||'device').replace(/[^A-Za-z0-9_-]/g,'_');return 'phicomm.menu-hidden.'+id;}
+function hiddenMenus(dev){try{const value=JSON.parse(localStorage.getItem(menuStorageKey(dev))||'[]');return new Set(Array.isArray(value)?value.filter(x=>typeof x==='string'):[]);}catch{return new Set();}}
+function menuVisible(dev,key){return !hiddenMenus(dev).has(key);}
+function menuVisibilityCard(dev){
+ const hidden=hiddenMenus(dev),keys=[...new Set(dev.groups.flatMap(group=>group[1]))].filter(key=>key!=='device'&&dev.nav[key]&&settingsAvailable(key));
+ const rows=h('div',{class:'list'});
+ for(const key of keys){
+  const checkbox=h('input',{type:'checkbox',checked:!hidden.has(key),'aria-label':t(dev.nav[key])});
+  checkbox.addEventListener('change',()=>{
+   if(checkbox.checked)hidden.delete(key);else hidden.add(key);
+   try{localStorage.setItem(menuStorageKey(dev),JSON.stringify([...hidden]));}catch{}
+   buildNav(dev);
+   const match=/^settings\/([a-z]+)$/.exec(UI.embeddedRoute??location.hash.slice(1));
+   if(match&&hidden.has(match[1])){location.hash='#settings/device';showRoute();}
+  });
+  rows.append(h('label',{class:'item'},checkbox,h('span',{class:'grow','data-i18n':dev.nav[key]},t(dev.nav[key]))));
+ }
+ const panel=card('gen.menu_visibility','gen.menu_visibility_help',rows);panel.id='menuVisibilityCard';return panel;
+}
 function buildNav(dev){
  const side=$('side');side.replaceChildren();
  for(const [groupKey,keys] of dev.groups){
-  const links=keys.filter(settingsAvailable).map(k=>h('a',{href:'#settings/'+k,'data-i18n':dev.nav[k]},t(dev.nav[k])));
+  const links=keys.filter(k=>settingsAvailable(k)&&menuVisible(dev,k)).map(k=>h('a',{href:'#settings/'+k,'data-i18n':dev.nav[k]},t(dev.nav[k])));
   if(!links.length)continue;
   side.append(h('div',{class:'group','data-i18n':groupKey},t(groupKey)));
   for(const a of links)side.append(a);
@@ -304,7 +323,7 @@ function showRoute(){
  const generation=++routeGeneration;
  routeRead?.abort();routeRead=new AbortController();
  const m=/^settings\/([a-z]+)$/.exec(UI.embeddedRoute??location.hash.slice(1));
- const page=m&&settingsAvailable(m[1])?m[1]:m?(UI.device.groups.flatMap(g=>g[1]).find(settingsAvailable)||null):null;
+ const page=m&&settingsAvailable(m[1])&&menuVisible(UI.device,m[1])?m[1]:m?(UI.device.groups.flatMap(g=>g[1]).find(k=>settingsAvailable(k)&&menuVisible(UI.device,k))||null):null;
  $('homePage').hidden=!!page;$('settingsPage').hidden=!page;
  document.querySelectorAll('[data-settings-page]').forEach(p=>{p.hidden=p.dataset.settingsPage!==page;});
  document.querySelectorAll('.tabs a').forEach(a=>{const on=a.dataset.tab===(page?'settings':'home');if(on)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});
@@ -475,24 +494,35 @@ function downloadFile(data,name,type='application/octet-stream'){
 }
 function backupCard(){
  const full=!!UI.caps?.config_backup,screen=UI.caps?.hardware_model==='BRY88BBA15G';
- const download=h('button',{class:'btn',type:'button'},h('span',{i18n:full?'backup.download':'backup.public'}));
+ const scope=h('select',{id:'backupScope'},h('option',{value:'full',i18n:'backup.scope_full'}),h('option',{value:'basic',i18n:'backup.scope_basic'}));
+ const scopeRow=fieldRow('backup.scope',scope);scopeRow.hidden=!full||!screen;
+ const downloadLabel=h('span',{i18n:'backup.download'});
+ const download=h('button',{class:'btn',type:'button'},downloadLabel);
+ function renderDownloadLabel(){downloadLabel.textContent=t(screen&&scope.value==='basic'?'backup.download_basic':'backup.download');}
+ scope.addEventListener('change',renderDownloadLabel);I18N.onChange(renderDownloadLabel);renderDownloadLabel();
  download.onclick=()=>run(download,async()=>{
   if(!full){downloadFile(JSON.stringify({schema:1,partial:true,model:UI.caps.model,config:await command('config.get')},null,2),'phicomm-public-settings.json','application/json');return;}
-  const response=await deviceFetch('/api/v1/config/backup',{cache:'no-store',credentials:'same-origin'});if(!response.ok)throw Error(t('backup.failed'));
-  downloadFile(await response.arrayBuffer(),'phicomm-'+String(UI.caps.model||'device').toLowerCase()+'-config.phcb');
+  const mode=screen?scope.value:'full',query=screen?'?scope='+mode:'';
+  const response=await deviceFetch('/api/v1/config/backup'+query,{cache:'no-store',credentials:'same-origin'});
+  if(!response.ok){let detail='';try{const body=await response.json();detail=body.message||body.code||'';}catch{}throw Error(detail?t('backup.failed_detail',{e:detail}):t('backup.failed'));}
+  downloadFile(await response.arrayBuffer(),'phicomm-'+String(UI.caps.model||'device').toLowerCase()+'-config'+(screen?'-'+mode:'')+'.phcb');
  });
  const file=h('input',{type:'file',accept:'.phcb,.json',required:true});
  const form=h('form',{class:'stack',hidden:!full},file,h('button',{type:'submit',class:'btn'},h('span',{i18n:'backup.restore'})));
  onSubmit(form,async()=>{
-  if(!file.files?.[0]||file.files[0].size>(screen?65536:16384))throw Error(t('backup.failed'));
-  if(!await confirmDialog({title:t('backup.restore'),body:t('backup.confirm'),ok:t('backup.restore'),danger:true}))return;
-  const response=await deviceFetch('/api/v1/config/restore',{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:await file.files[0].arrayBuffer(),credentials:'same-origin'});
-  if(response.status!==202)throw Error(t('backup.failed'));toast(t('backup.restoring'));
+  const selected=file.files?.[0];if(!selected||selected.size>(screen?65536:16384))throw Error(t('backup.failed'));
+  let restoreScope='full';try{const backup=JSON.parse(await selected.text());if(backup.scope==='basic')restoreScope='basic';}catch{}
+  if(!await confirmDialog({title:t('backup.restore'),body:t(restoreScope==='basic'?'backup.confirm_basic':'backup.confirm'),ok:t('backup.restore'),danger:true}))return;
+  const response=await deviceFetch('/api/v1/config/restore',{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:await selected.arrayBuffer(),credentials:'same-origin'});
+  if(response.status!==202){let detail='';try{const body=await response.json();detail=body.message||body.code||'';}catch{}throw Error(detail?t('backup.failed_detail',{e:detail}):t('backup.failed'));}
+  toast(t('backup.restoring'));
  });
- return card('backup.title',null,h('p',{class:'help',i18n:full?(screen?'backup.hint_g3':'backup.hint'):'backup.partial'}),download,form);
+ return card('backup.title',null,h('p',{class:'help',i18n:full?(screen?'backup.hint_g3':'backup.hint'):'backup.partial'}),scopeRow,download,form);
 }
 function firmwarePage(dev){
+ const isG3=UI.caps?.hardware_model==='BRY88BBA15G';
  const custom=globalThis.ScreenUI?.customUpdatePanel?.();
+ const screenFirmware=isG3?globalThis.ScreenUI?.localFirmwarePanel?.():null;
  const mcu=mayM1&&dev.model==='M1'?mcuVersionPanel():null;
  const comparison=h('a',{id:'otaCompare',class:'btn',target:'_blank',rel:'noopener noreferrer'},h('span',{i18n:'fw.compare'}),icon('external'));
  let identity=null,targetVersion=null;
@@ -507,8 +537,8 @@ function firmwarePage(dev){
   comparison.href=link.href;
  }
  I18N.onChange(comparisonLink);comparisonLink();
- const online=h('section',{class:'card stack',hidden:!UI.caps?.actions?.includes('ota.sources.get')});
- if(!online.hidden){
+ const online=h('section',{class:'card stack',hidden:isG3||!UI.caps?.actions?.includes('ota.sources.get')});
+ if(!isG3&&!online.hidden){
   const sources=h('div',{class:'row',id:'otaSources'}),latest=h('p',{class:'help'});
   const notes=h('button',{class:'btn',type:'button',hidden:true},t('fw.notes'));
   const notesText=h('pre',{class:'help',hidden:true,style:'white-space:pre-wrap;max-height:24rem;overflow:auto'});
@@ -570,13 +600,14 @@ function firmwarePage(dev){
  }
  conversionInput?.addEventListener('change',conversionMode);
  const url=h('input',{id:'otaUrl',type:'url',maxLength:UI.caps?.ota_url_max||499,required:true,placeholder:'https://…/'+dev.otaName});
- const fileForm=h('form',{id:'fileForm',class:'stack'},h('label',{class:'field'},h('span',{},t('fw.file',{m:dev.model})),file),
+ const fileForm=h('form',{id:'fileForm',class:'stack'},h('label',{class:'field'},h('span',{},t(isG3?'fw.g3_file':'fw.file',{m:dev.model})),file),
   h('details',{class:'more'},h('summary',{i18n:'common.advanced'}),unsigned,...(conversion?[conversion]:[])),
   h('div',{class:'form-actions'},h('button',{class:'btn primary',type:'submit'},h('span',{i18n:'fw.upload'}))));
  const urlForm=h('form',{id:'urlForm',class:'stack',hidden:true},fieldRow('fw.url',url),
   h('div',{class:'form-actions'},h('button',{class:'btn primary',type:'submit'},h('span',{i18n:'fw.download'}))));
  const picker=seg([['file','fw.tab_file'],['url','fw.tab_url']],v=>{fileForm.hidden=v!=='file';urlForm.hidden=v!=='url';});
  function installCapabilities(caps){
+  if(isG3){picker.hidden=true;fileForm.hidden=!caps?.actions?.includes('ota.start');urlForm.hidden=true;return;}
   const urlOnly=caps?.ota_upload===false;
   picker.set(urlOnly?'url':'file');
   fileForm.hidden=urlOnly;urlForm.hidden=!urlOnly;
@@ -610,10 +641,10 @@ function firmwarePage(dev){
   xhr.send(f);
  });
  onSubmit(urlForm,()=>api('/ota',{url:url.value}),'fw.url_started');
- const fileLabel=fileForm.querySelector('.field>span');I18N.onChange(()=>{fileLabel.textContent=t('fw.file',{m:dev.model});});
- return {el:h('div',{class:'stack'},pageHead('nav.firmware','fw.lead'),sum,...(mcu?[mcu.el]:[]),card('fw.compare_title',null,h('p',{class:'help',i18n:'fw.compare_help'}),comparison),online,custom?.el,
-  card('fw.install',null,picker,h('div',{style:'margin-top:16px'},fileForm,urlForm),h('div',{class:'stack',style:'margin-top:20px'},prog,state,cancel),info(dev.otaHintKey))),
-  capabilities(caps){if(conversion&&caps.ota_variant_conversion!=='full-to-hub'){conversionInput.checked=false;conversion.remove();conversionMode();}online.hidden=!caps.actions?.includes('ota.sources.get');installCapabilities(caps);},
+ const fileLabel=fileForm.querySelector('.field>span');I18N.onChange(()=>{fileLabel.textContent=t(isG3?'fw.g3_file':'fw.file',{m:dev.model});});
+ return {el:h('div',{class:'stack'},pageHead('nav.firmware','fw.lead'),sum,...(mcu?[mcu.el]:[]),...(isG3?[]:[card('fw.compare_title',null,h('p',{class:'help',i18n:'fw.compare_help'}),comparison),online]),custom?.el,
+  card('fw.install',null,...(isG3?[h('h3',{i18n:'fw.g3_esp32'},t('fw.g3_esp32'))]:[]),picker,h('div',{style:'margin-top:16px'},fileForm,urlForm),h('div',{class:'stack',style:'margin-top:20px'},prog,state,cancel),...(screenFirmware?[h('h3',{i18n:'fw.g3_screen'},t('fw.g3_screen')),screenFirmware]:[]),info(dev.otaHintKey))),
+  capabilities(caps){if(conversion&&caps.ota_variant_conversion!=='full-to-hub'){conversionInput.checked=false;conversion.remove();conversionMode();}if(!isG3)online.hidden=!caps.actions?.includes('ota.sources.get');installCapabilities(caps);},
   status(s){identity=s;custom?.status(s);comparisonLink();if(mcu)mcu.refresh().catch(()=>{});sum.replaceChildren(summary([['fw.version',h('span',{class:'num'},firmwareDisplay(s))],['fw.state',t('s.'+(s.ota_state||'idle'))],s.ota_error?['fw.error',h('span',{class:'badge bad'},s.ota_error)]:null]));
    cancel.hidden=!UI.caps?.actions?.includes('ota.cancel')||!s.ota_active||s.ota_mode==='committing';
    if(s.ota_active){prog.value=s.ota_progress;state.textContent=t('fw.progress',{p:s.ota_progress});}}};
@@ -684,6 +715,7 @@ function maintenancePage(dev){
  const reboot=h('button',{type:'button',class:'btn'},h('span',{i18n:'sys.reboot'}));
  reboot.onclick=async()=>{if(await confirmDialog({title:t('sys.reboot_q',{m:dev.model}),body:t('sys.reboot_body'),ok:t('sys.reboot')}))run(reboot,()=>api('/reboot',{}),'toast.rebooting');};
  const items=[h('div',{class:'item'},h('div',{class:'grow'},h('b',{i18n:'sys.reboot'}),h('span',{i18n:'sys.reboot_desc'})),reboot)];
+ const maintenanceExtra=dev.maintenanceExtra?.();if(maintenanceExtra)items.push(maintenanceExtra);
  let reset;
  if(dev.factoryReset||UI.caps?.config_recovery){
   reset=h('button',{type:'button',class:'btn danger'},h('span',{i18n:'sys.reset'}));
@@ -888,6 +920,7 @@ UI.start=async dev=>{
  // Capability pages may be installed once a failed first handshake recovers.
  mountDevicePages(dev);
  for(const slot of document.querySelectorAll('[data-slot]')){if(UI.caps?.hub_remote){slot.remove();continue;}const p=slot.dataset.slot==='name'?nameCard():authCard();UI.pages['slot_'+slot.dataset.slot]=p;slot.replaceWith(p.el);}
+ if(dev.menuVisibility){const general=document.querySelector('[data-settings-page="device"]');if(general&&!general.querySelector('#menuVisibilityCard'))general.append(menuVisibilityCard(dev));}
  buildNav(dev);applySettingsAccess();
  window.addEventListener('hashchange',showRoute);showRoute();
  I18N.apply();
