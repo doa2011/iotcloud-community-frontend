@@ -98,11 +98,14 @@ jobs:
         run: node --test tests/test_screen_editor.cjs tests/test_screen_appearance.cjs tests/test_screen_diagnostics.cjs
       - run: python3 tools/build_release.py
       - run: npx --prefix frontend playwright install --with-deps chromium webkit
-      - name: Test G3 notification, camera controls and fixed Sense home in the browser
+      - name: Test G3 browser flows and fixed Sense home against paired MCU
         env:
           NODE_PATH: frontend/node_modules
-          SCREEN_SCENE_CODEC: ${{ github.workspace }}/build/screen-codec-sense/scene_codec
-        run: node tests/test_screen_browser.cjs
+          SCREEN_SCENE_CODEC: ${{ github.workspace }}/build/screen-codec/scene_codec
+          SCREEN_SCENE_CODEC_SENSE: ${{ github.workspace }}/build/screen-codec-sense/scene_codec
+        run: |
+          node tests/test_screen_browser.cjs
+          SCREEN_SCENE_CODEC="$SCREEN_SCENE_CODEC_SENSE" node tests/test_sense_home_browser.cjs
       - run: NODE_PATH=frontend/node_modules node tests/test_status_reload_browser.cjs
       - run: BROWSER=webkit NODE_PATH=frontend/node_modules node tests/test_status_reload_browser.cjs
       - name: Test M1 display profiles in built platform, local and hub applications

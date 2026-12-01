@@ -89,36 +89,7 @@ const server=http.createServer(async(req,res)=>{
   scene=Buffer.from(initial);writes=[];sense={request:0,state:'idle',code:0,resource_state:0,active:false,received:0,total:0,crc:0,scanned:0,expectedCrc:0};sensePending=null;albumSettings={priority:'high',brightness:30,external_minutes:0,battery_minutes:5,exit_single:false,exit_double:true,exit_manual:true};albumMode={...albumSettings,session:123,image_id:0,view:0,active:false,page:7,applied_brightness:0};media={request:{sequence:0,id:0,state:'idle'},messages:[],queue:[],update_supported:true,policy_supported:true,queue_capacity:16,image_capacity:4,stack_capacity:4,queued:0,view_index:0,dedicated_album_supported:true,album_settings:albumSettings,album_mode:albumMode,album_settings_applied:true};streamConfig={url:'http://camera/mjpeg',username:'viewer',password_set:true,width:320,height:240,fps:1,verify_tls:true,enabled:false,state:'paused'};linkConfig={mode:'fixed',rate:115200,max_rate:921600,actual_rate:115200,state:'ready',crc_errors:0,fallbacks:0};moduleState={supported:true,available:true,initialized:true,set_high:true,remaining_ms:0,valid_frames:50,request:0,state:'idle'};policy={supported:true,revision:1,applied_revision:1,ceiling:40,external_minutes:2,battery_minutes:1,idle_brightness:0,idle_page:255,plans:[],page_policy_supported:true,home_page_id:0,page_overrides:[]};display={luminance:60,data_type:1,power_screen_time:2,battery_screen_time:1};brightnessRequest={token:'',code:-1,state:'idle'};brightnessPending=null;weatherConfig={enabled:true,provider:'openweather',key_set:true,latitude:31.2,longitude:121.4,label:'Shanghai',interval:900};const errors=[],page=await browser.newPage({viewport:{width,height:900}});page.on('pageerror',e=>errors.push(e.message));
   await page.goto('http://127.0.0.1:'+server.address().port+'/#settings/screen');await page.waitForFunction(()=>document.querySelector('#screenEditor')?.hidden===false,null,{timeout:10000}).catch(async e=>{console.error({errors,writes,debug:await page.evaluate(()=>({text:document.body.textContent.slice(-1800),state:UI.state,caps:UI.caps}))});throw e;});
   await page.evaluate(lang=>{I18N.set(lang);document.querySelectorAll('#screenEditor details').forEach(d=>d.open=true);},lang);
-  // The five-item Sense home must preview at the MCU's native fixed geometry.
-  await page.locator('#screenTab_layout').click();
-  await page.waitForFunction(()=>document.querySelector('#screenGrid [data-component="1"]')&&document.querySelector('#screenGrid [data-component="5"]'));
-  const homeGeometry=await page.evaluate(()=>{
-   const g=document.querySelector('#screenGrid').getBoundingClientRect(),box=id=>{const r=document.querySelector('#screenGrid [data-component="'+id+'"]').getBoundingClientRect();return {x:(r.x-g.x)*480/g.width,y:(r.y-g.y)*854/g.height,w:r.width*480/g.width,h:r.height*854/g.height};};
-   return {clock:box(1),weather:box(5),sensorA:box(2),sensorB:box(4),sensorC:box(3)};
-  });
-  for(const [name,expected] of Object.entries({clock:{x:16,y:66,w:448,h:206},weather:{x:16,y:280,w:448,h:404},sensorA:{x:16,y:692,w:149.333,h:146},sensorB:{x:165.333,y:692,w:149.333,h:146},sensorC:{x:314.667,y:692,w:149.333,h:146}}))
-   for(const [key,value] of Object.entries(expected))assert(Math.abs(homeGeometry[name][key]-value)<0.3,name+'.'+key+': '+homeGeometry[name][key]+' != '+value);
-  assert.equal(await page.locator('.screen-sense-weather-preview').count(),1);
-  assert.equal(await page.locator('.screen-sense-home-sensor').count(),3);
-  assert.equal(await page.locator('#screenHomeLayoutHint').isVisible(),true);
-  await page.locator('#screenGrid [data-component="2"]').click();
-  assert.equal(await page.locator('[data-component-field="binding"]').isDisabled(),true);
-  await page.locator('#screenEdit').click();await page.locator('#screenGrid [data-component="2"]').click();
-  assert.equal(await page.locator('#screenAddType').isDisabled(),true);
-  assert.equal(await page.locator('#screenAddItem').isDisabled(),true);
-  assert.equal(await page.locator('#screenDeletePage').isDisabled(),true);
-  assert.equal(await page.locator('#screenPageTitle').isDisabled(),true);
-  assert.equal(await page.locator('#screenPageEnabled').isDisabled(),true);
-  assert.equal(await page.locator('.screen-resize').count(),0);
-  assert.equal(await page.locator('[data-component-field="binding"]').isDisabled(),false);
-  assert.deepEqual(await page.locator('[data-component-field="binding"] option').evaluateAll(xs=>xs.map(x=>x.value)),['0','1','2','3','4']);
-  for(const key of ['title','unit','hide_title','x','y','w','h'])assert.equal(await page.locator('[data-component-field="'+key+'"]').isDisabled(),true,key+' should be locked');
-  const originalBinding=await page.locator('[data-component-field="binding"]').inputValue();
-  await page.locator('[data-component-field="binding"]').selectOption('1');
-  assert.equal(await page.locator('[data-component-field="title"]').inputValue(),lang==='en'?'Humidity':'湿度');
-  assert.equal(await page.locator('[data-component-field="unit"]').inputValue(),'%');
-  assert.equal(await page.locator('#screenGrid [data-component="2"] .screen-sense-home-sensor').getAttribute('data-home-binding'),'1');
-  await page.locator('#screenTab_resources').click();
+
    const sensePack=sensePackFixture(),resume=width===1280;
    if(resume)Object.assign(sense,{active:true,resource_state:6,total:sensePack.length,received:32,crc:crc(sensePack),expectedCrc:crc(sensePack)});
    await page.locator('#screenSensePackRead').click();
