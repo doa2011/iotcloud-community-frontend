@@ -78,7 +78,7 @@ jobs:
       # Use the exact G3-paired MCU source for the Sense home preview/browser test.
       - uses: actions/checkout@v4
         with:
-          repository: doa2011/iotcloud-bry88bba15b-screenmcu
+          repository: doa2011/iotcloud-bry88bba15g-screenmcu
           ref: fe513a5c765b515e05b8dfb576c9b4651281f22e
           path: build/screen-source
       - uses: actions/checkout@v4
