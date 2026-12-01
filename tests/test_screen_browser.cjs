@@ -17,7 +17,7 @@ function senseAck(){
  sense.state='complete';sense.code=0;sensePending=null;return senseSnapshot();
 }
 function sensePackFixture(){
- const raw=Buffer.from([1,2,3,4,5,6,7,8,9,10,11,12]),total=36+raw.length,pack=Buffer.alloc(total);
+ const raw=Buffer.alloc(1200);for(let i=0;i<raw.length;i++)raw[i]=i%251;const total=36+raw.length,pack=Buffer.alloc(total);
  pack.write('IOTSNS01',0,'ascii');pack.writeUInt32LE(total,8);pack.writeUInt16LE(1,12);
  pack.writeUInt16LE(1,16);pack.writeUInt16LE(2,18);pack.writeUInt16LE(2,20);pack.writeUInt16LE(0,22);
  pack.writeUInt32LE(36,24);pack.writeUInt32LE(raw.length,28);pack.writeUInt32LE(crc(raw),32);raw.copy(pack,36);return pack;
@@ -131,7 +131,8 @@ const server=http.createServer(async(req,res)=>{
    assert.equal(await page.locator('#screenSensePackInstall').isDisabled(),true);
    assert.equal(writes.filter(w=>w.action==='screen.sense.begin').length,resume?0:1);
    assert.equal(writes.find(w=>w.action==='screen.sense.chunk').params.offset,resume?32:16);
-   assert.equal(writes.filter(w=>w.action==='screen.sense.chunk').length,1);
+   const senseChunks=writes.filter(w=>w.action==='screen.sense.chunk'),senseChunkSizes=senseChunks.map(w=>Buffer.from(w.params.bytes,'base64').length);
+   assert.equal(senseChunks.length,3);assert.deepEqual(senseChunkSizes,resume?[512,512,180]:[512,512,196]);assert.equal(Math.max(...senseChunkSizes),512);
    assert.equal(writes.filter(w=>w.action==='screen.sense.commit').length,1);
    if(process.env.SCREEN_BROWSER_POLICY_ONLY){
    await page.locator('#screenTab_layout').click();await page.locator('#screenLoad').click();await page.waitForFunction(()=>!document.querySelector('#screenLoad').hasAttribute('aria-busy'));
