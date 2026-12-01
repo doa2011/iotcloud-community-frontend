@@ -513,6 +513,9 @@ for(const [mcu,mode] of [
   const panel=w.ScreenUI.localFirmwarePanel();w.document.body.append(panel);
   const crypto=require('node:crypto'),data=Buffer.alloc(421888,7),sha=crypto.createHash('sha256').update(data).digest('hex'),md5=crypto.createHash('md5').update(data).digest('hex');
   let uploads=0,gets=0;w.UI.confirm=async()=>true;
+  // The fixture disables background timers. Drive only the installer's 1 s poll
+  // so this test exercises the unchanged OTA state machine after the menu move.
+  w.setTimeout=(fn,ms)=>{if(ms===1000)setImmediate(fn);return 0;};
   w.DeviceSession.fetch=async(url,options)=>{uploads++;assert.equal(url,'/api/v1/screen/ota/upload');assert.equal(options.body.length||options.body.size,data.length);return {ok:true,json:async()=>({code:'ok',data:{sha256:sha,md5}})};};
   w.command=async(action,params)=>{
    if(action==='status.get')return {screen:{mcu_version:mcu==='factory'?'SV.04.00.04.00':mcu==='community'?'iotcloud-screen-1.0.0-rc.6':'',extension_supported:mcu==='community',recovery:{available:mcu==='community',session:mcu==='community'?11:0}}};
