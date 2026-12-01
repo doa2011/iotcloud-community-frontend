@@ -96,10 +96,21 @@ const server=http.createServer(async(req,res)=>{
    const g=document.querySelector('#screenGrid').getBoundingClientRect(),box=id=>{const r=document.querySelector('#screenGrid [data-component="'+id+'"]').getBoundingClientRect();return {x:(r.x-g.x)*480/g.width,y:(r.y-g.y)*854/g.height,w:r.width*480/g.width,h:r.height*854/g.height};};
    return {clock:box(1),weather:box(5),sensorA:box(2),sensorB:box(4),sensorC:box(3)};
   });
-  for(const [name,expected] of Object.entries({clock:{x:16,y:66,w:448,h:206},weather:{x:16,y:280,w:448,h:404},sensorA:{x:16,y:692,w:149.333,h:146},sensorB:{x:165.333,y:692,w:149.333,h:146},sensorC:{x:314.667,y:692,w:149.333,h:146}}))
+  for(const [name,expected] of Object.entries({clock:{x:16,y:66,w:448,h:206},weather:{x:16,y:280,w:448,h:404},sensorA:{x:16,y:692,w:149,h:146},sensorB:{x:165,y:692,w:149,h:146},sensorC:{x:314,y:692,w:150,h:146}}))
    for(const [key,value] of Object.entries(expected))assert(Math.abs(homeGeometry[name][key]-value)<0.3,name+'.'+key+': '+homeGeometry[name][key]+' != '+value);
   assert.equal(await page.locator('.screen-sense-weather-preview').count(),1);
   assert.equal(await page.locator('.screen-sense-home-sensor').count(),3);
+  assert.equal(await page.locator('.screen-flip-unit').count(),3);
+  assert.equal(await page.locator('.screen-flip-separator').count(),0);
+  const clockParts=await page.evaluate(()=>{
+   const g=document.querySelector('#screenGrid').getBoundingClientRect();
+   return Object.fromEntries([...document.querySelectorAll('#screenGrid .screen-flip-unit')].map(el=>{
+    const r=el.getBoundingClientRect(),key=el.classList.contains('screen-flip-hour')?'hour':el.classList.contains('screen-flip-minute')?'minute':'seconds';
+    return [key,{x:(r.x-g.x)*480/g.width,y:(r.y-g.y)*854/g.height,w:r.width*480/g.width,h:r.height*854/g.height}];
+   }));
+  });
+  for(const [name,expected] of Object.entries({hour:{x:39,y:94,w:195,h:150},minute:{x:246,y:94,w:195,h:150},seconds:{x:383,y:199,w:58,h:45}}))
+   for(const [key,value] of Object.entries(expected))assert(Math.abs(clockParts[name][key]-value)<0.3,'clock '+name+'.'+key+': '+clockParts[name][key]+' != '+value);
   assert.equal(await page.locator('#screenHomeLayoutHint').isVisible(),true);
   await page.locator('#screenGrid [data-component="2"]').click();
   assert.equal(await page.locator('[data-component-field="binding"]').isDisabled(),true);
