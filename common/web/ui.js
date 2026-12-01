@@ -600,8 +600,10 @@ function firmwarePage(dev){
  }
  conversionInput?.addEventListener('change',conversionMode);
  const url=h('input',{id:'otaUrl',type:'url',maxLength:UI.caps?.ota_url_max||499,required:true,placeholder:'https://…/'+dev.otaName});
+ const fileAdvanced=h('details',{class:'more'},h('summary',{i18n:'common.advanced'}),...(isG3?[]:[unsigned]),...(conversion?[conversion]:[]));
+ fileAdvanced.hidden=isG3&&!conversion;
  const fileForm=h('form',{id:'fileForm',class:'stack'},h('label',{class:'field'},h('span',{},t(isG3?'fw.g3_file':'fw.file',{m:dev.model})),file),
-  h('details',{class:'more'},h('summary',{i18n:'common.advanced'}),unsigned,...(conversion?[conversion]:[])),
+  ...(isG3?[unsigned]:[]),fileAdvanced,
   h('div',{class:'form-actions'},h('button',{class:'btn primary',type:'submit'},h('span',{i18n:'fw.upload'}))));
  const urlForm=h('form',{id:'urlForm',class:'stack',hidden:true},fieldRow('fw.url',url),
   h('div',{class:'form-actions'},h('button',{class:'btn primary',type:'submit'},h('span',{i18n:'fw.download'}))));
