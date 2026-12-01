@@ -90,7 +90,7 @@ test.afterAll(async()=>{if(server)await new Promise(done=>server.close(done));})
   expect(backends).toEqual([]);expect(errors).toEqual([]);
  });
 
- test('local route rejects public IP before fetching, then connects and clears the form password without navigation',async({page})=>{
+ test('local route rejects malformed URLs, allows routed HTTPS, then connects and clears the form password without navigation',async({page})=>{
   const requests=[];
   await page.route('**/api/**',async route=>{
    const request=route.request();requests.push(request.url());
@@ -100,10 +100,16 @@ test.afterAll(async()=>{if(server)await new Promise(done=>server.close(done));})
   await page.goto('/#/local');
   await expect(page.getByLabel('设备 IP',{exact:true})).toBeHidden();
   await page.getByRole('button',{name:'本地连接',exact:true}).click();
+  await page.getByLabel('设备 IP',{exact:true}).fill('192.168.1.1/path');
+  await page.getByRole('button',{name:'连接本地设备'}).click();
+  await expect(page.getByRole('alert')).toContainText('IPv4');
+  expect(requests).toEqual([]);
+  // Public/routed addresses are intentionally supported. Intercept discovery
+  // rather than contacting any real external host or sending a password.
   await page.getByLabel('设备 IP',{exact:true}).fill('8.8.8.8');
   await page.getByRole('button',{name:'连接本地设备'}).click();
-  await expect(page.getByRole('alert')).toContainText('内网');
-  expect(requests).toEqual([]);
+  await expect(page.getByRole('alert')).toContainText('未能连接设备');
+  expect(requests).toContain('https://8.8.8.8/api/v1/info');
   await page.getByLabel('设备 IP',{exact:true}).fill(address);
   await page.getByLabel('设备网页管理密码',{exact:true}).fill(secret);
   await page.getByRole('button',{name:'连接本地设备'}).click();
