@@ -33,8 +33,13 @@ function receive(event){
  }
  if(event.data?.type==='device-resource'){
   const {id,path,method,body}=event.data,target=event.source;
-  if(typeof id!=='string'||!['/api/v1/config/backup','/api/v1/config/restore'].includes(path)||body?.byteLength>16384)return;
-  emit('resource',path,{method,body},result=>{if(frame.value?.contentWindow===target)target.postMessage({type:'device-resource-result',id,...result},location.origin);});return;
+  const maxBytes=props.device.hardware_model==='BRY88BBA15G'?65536:16384;
+  let resourceUrl;try{resourceUrl=new URL(path,location.origin);}catch{return;}
+  const verb=String(method||'GET').toUpperCase();
+  const backupPath=resourceUrl.pathname==='/api/v1/config/backup'&&verb==='GET'&&(!resourceUrl.searchParams.has('scope')||['basic','full'].includes(resourceUrl.searchParams.get('scope')));
+  const restorePath=resourceUrl.pathname==='/api/v1/config/restore'&&verb==='POST'&&!resourceUrl.search;
+  if(typeof id!=='string'||!(backupPath||restorePath)||body?.byteLength>maxBytes)return;
+  emit('resource',path,{method:verb,body},result=>{if(frame.value?.contentWindow===target)target.postMessage({type:'device-resource-result',id,...result},location.origin);});return;
  }
  if(event.data?.type!=='device-command')return;
  const {id,request}=event.data,target=event.source;
