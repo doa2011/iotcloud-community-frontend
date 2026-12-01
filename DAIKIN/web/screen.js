@@ -1298,13 +1298,10 @@ function screenRebootItem(){
  const status=h('p',{class:'help',role:'status'});
  const action=button('screen.reboot',async()=>{
   if(!await UI.confirm({title:t('screen.reboot'),body:t('screen.reboot_confirm'),ok:t('screen.reboot')}))return;
-  if(!moduleData?.supported||!moduleData?.available)throw Error(t('screen.module_no_report'));
-  // PD12 is the screen-MCU power/reset control. A bounded low lease powers
-  // the MCU off, then the MCU-side module controller restores PD12 high.
-  // Do not poll during the intentional power-off window: the MCU is expected
-  // to disappear from UART and return with a new session.
-  const receipt=await command('screen.module.set',{set_high:false,duration_ms:1500});
-  if(!receipt?.request)throw Error(t('screen.module_timeout'));
+  // Use the MCU Guard restart request. PD12 is the AM1008L sensor enable,
+  // not an MCU reset pin, so the module-power lease must never be used here.
+  const receipt=await command('screen.recovery.restart');
+  if(!receipt?.request)throw Error(t('screen.recovery_failed'));
   status.textContent=t('screen.reboot_sent');
  });
  return h('div',{class:'item'},h('div',{class:'grow'},h('b',{i18n:'screen.reboot'},t('screen.reboot')),h('span',{i18n:'screen.reboot_help'},t('screen.reboot_help'))),h('div',{class:'stack'},action,status));
