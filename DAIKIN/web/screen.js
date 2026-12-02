@@ -903,15 +903,22 @@ const sensePackSection=section('screen.sense_assets',h('p',{class:'help',i18n:'s
  sensePackProgress,sensePackInfo,sensePackState);sensePackSection.id='screenSenseAssets';
 const weather=section('screen.weather',button('screen.load',loadWeather),fieldRow('screen.enabled',weatherEnabled),fieldRow('screen.provider',provider),hostRow,keyRow,clearKeyRow,fieldRow('screen.latitude',lat),fieldRow('screen.longitude',lon),fieldRow('screen.location',place),fieldRow('screen.interval',interval),fieldRow('screen.verify_tls',verifyTls),h('div',{class:'row'},button('common.save',async()=>{const free=provider.value==='openmeteo',c={enabled:weatherEnabled.checked,provider:provider.value,latitude:Number(lat.value),longitude:Number(lon.value),label:place.value,interval:Number(interval.value),verify_tls:verifyTls.checked,clear_key:free||clearKey.checked};if(provider.value==='qweather')c.host=host.value;if(!free&&key.value)c.key=key.value;await command('screen.weather.set',c);await loadWeather();}),button('screen.refresh',async()=>{await command('screen.weather.refresh');await loadWeather();})),weatherState,previewPanel,h('p',{class:'help'},h('a',{href:'https://open-meteo.com/',target:'_blank',rel:'noopener'},'Open-Meteo · CC BY 4.0'),' · ',h('a',{href:'https://www.qweather.com/',target:'_blank',rel:'noopener'},'QWeather'),' · ',h('a',{href:'https://www.seniverse.com/',target:'_blank',rel:'noopener'},'Seniverse'),' · ',h('a',{href:'https://openweathermap.org/',target:'_blank',rel:'noopener'},'OpenWeather')));
 const file=input('','file',{accept:'.bin',id:'screenFirmwareFile'}),otaState=h('p',{class:'help',id:'screenOtaState',role:'status'});
+const otaProgress=h('progress',{max:100,value:0,id:'screenOtaProgress','aria-label':t('fw.g3_screen')});
 const uploadHash=h('p',{class:'help',id:'screenUploadHash'});
 let firmwareBusy=false,firmwareMessage=false;
-function firmwareButtons(){uploadFirmware.disabled=firmwareBusy;}
-async function installFirmware(load){
- if(firmwareBusy)return;
+function firmwareButtons(){uploadFirmware.disabled=file.disabled=firmwareBusy;}
+async function installFirmware(load,{title=t('fw.g3_screen'),body=t('screen.online_confirm'),guard=()=>true,report=()=>{}}={}){
+ if(firmwareBusy||UI.identityChanged)return false;
  firmwareBusy=true;firmwareButtons();
+ const update=(message,progress=null)=>{
+  otaState.textContent=message;report(message);
+  if(progress===null)otaProgress.removeAttribute('value');else otaProgress.value=progress;
+ };
  try{
-  if(!await UI.confirm({title:t('screen.ota'),body:t('screen.online_confirm'),ok:t('screen.upload')}))return;
-  firmwareMessage=true;
+  if(!await UI.confirm({title,body,ok:t('fw.upload')}))return false;
+  if(!guard()||UI.identityChanged)return false;
+  firmwareMessage=true;uploadHash.textContent='';update(t('screen.firmware_uploading'));
+
   const current=(await command('status.get')).screen||{},before=current.recovery||{};
   // Stock MCU firmware may not report a version before first UART OTA.
   // The recovery capability, rather than an SV.* version string, selects
@@ -924,27 +931,33 @@ async function installFirmware(load){
    extension_supported:!!current.extension_supported,
    recovery_available:!!before.available
   });
-  otaState.textContent=t('screen.firmware_uploading');
   const {bytes,sha256}=await load();
+  if(!guard()||UI.identityChanged)throw Error(t('screen.changed'));
+  update(t('screen.firmware_uploading'));
   const response=await deviceFetch('/api/v1/screen/ota/upload',{method:'POST',headers:{'Content-Type':'application/octet-stream','X-IotCloud-Target':'BRY88BBA15G-screen'},body:bytes});
   const reply=await DeviceAuth.decodeResponse(response),image=reply.data;
-  if(!response.ok||reply.code!=='ok'||!/^[a-f0-9]{64}$/.test(image?.sha256)||!/^[a-f0-9]{32}$/.test(image?.md5)||(sha256&&image.sha256!==sha256))throw Error(t('screen.invalid'));
+  if(!response.ok||reply.code!=='ok')throw Error([reply.code,reply.message].filter(Boolean).join(' · ')||'HTTP '+response.status);
+  if(!/^[a-f0-9]{64}$/.test(image?.sha256)||!/^[a-f0-9]{32}$/.test(image?.md5)||(sha256&&image.sha256!==sha256))throw Error(t('screen.invalid'));
   uploadHash.textContent=image.sha256;
   await command('screen.update.start',factory?{mode:'factory-bootstrap',sha256:image.sha256}:{mode:'stage'});
-  otaState.textContent=t('screen.online_installing');
+  update(t('screen.online_installing'));
   const until=Date.now()+600000;let installing=factory;
   while(Date.now()<until){
    const r=await command('screen.update.get'),s=r.ota,recovery=r.recovery||{};
    if(!s||s.sha256!==image.sha256)throw Error(t('screen.changed'));
-   if(['failed','timeout','cancelled','upload_failed','read_error','write_error'].includes(s.state))throw Error(s.state);
+   if(['failed','timeout','cancelled','upload_failed','read_error','write_error','install_failed'].includes(s.state))throw Error([s.state,s.error].filter(Boolean).join(' · '));
    if(!installing&&s.state==='staged_verified'){await command('screen.update.install',{sha256:image.sha256});installing=true;}
+   if(!installing&&Number.isFinite(s.sent)&&Number.isFinite(s.size)&&s.size>0){
+    const percent=Math.max(0,Math.min(99,Math.floor(s.sent*100/s.size)));
+    update(t('fw.g3_mcu_transfer',{p:percent}),percent);
+   }else update(t('screen.online_installing'));
    if(installing&&recovery.available&&recovery.session!==before.session&&recovery.image_md5===image.md5){
     if(recovery.mode==='fault_recovery')throw Error(t('screen.recovery_fault_recovery'));
-    if(s.state==='installed'&&recovery.mode==='normal'){otaState.textContent=t('screen.firmware_installed');return;}
+    if(s.state==='installed'&&recovery.mode==='normal'){update(t('screen.firmware_installed'),100);return true;}
    }
    await pause(1000);
   }throw Error(t('screen.online_timeout'));
- }catch(error){otaState.textContent=t('screen.firmware_failed')+' · '+error.message;throw error;}
+ }catch(error){update(t('screen.firmware_failed')+' · '+error.message,0);throw error;}
  finally{firmwareBusy=false;firmwareButtons();}
 }
 let recoveryBusy=false,recoveryData=null;
@@ -989,11 +1002,21 @@ async function saveStartup(){
 }
 const startupSave=button('common.save',null,{id:'screenStartupSave',disabled:true,onclick:async e=>{await run(e.currentTarget,saveStartup);renderStartup();}});
 const recoverySection=section('screen.recovery',button('screen.refresh',async()=>{renderRecovery(await command('screen.recovery.get'));await loadStartup();}),fieldRow('screen.startup_auto',startupAuto),startupSave,startupState,h('div',{class:'row'},recoveryResume,recoveryHold),recoveryState);
-const uploadFirmware=button('screen.upload',()=>installFirmware(async()=>{
- const f=file.files?.[0];if(!f||f.size!==421888)throw Error(t('screen.invalid'));
- return {bytes:f};
-}),{id:'screenFirmwareInstall'});
-const ota=section('screen.ota',fieldRow('screen.file',file),uploadFirmware,otaState,uploadHash);
+// Same flat file/form/actions/progress structure as the ESP32 local installer.
+const uploadFirmware=h('button',{class:'btn primary',type:'submit',id:'screenFirmwareInstall'},h('span',{i18n:'fw.upload'}));
+const otaForm=h('form',{class:'stack',id:'screenFirmwareForm'},
+ h('label',{class:'field'},h('span',{i18n:'fw.g3_mcu_file'}),file),
+ h('p',{class:'help',i18n:'fw.g3_mcu_hint'}),
+ h('div',{class:'form-actions'},uploadFirmware));
+otaForm.addEventListener('submit',e=>{
+ e.preventDefault();
+ if(firmwareBusy||UI.identityChanged)return;
+ const f=file.files?.[0];if(!f||f.size!==421888){UI.toast(t('screen.invalid'),true);return;}
+ run(uploadFirmware,()=>installFirmware(async()=>({bytes:f})));
+});
+const ota=h('div',{class:'stack',id:'screenOta'},
+ h('div',{style:'margin-top:16px'},otaForm),
+ h('div',{class:'stack',style:'margin-top:20px'},otaProgress,otaState,uploadHash));
 const fontFile=input('','file',{accept:'.iotfnt',id:'screenFontFile'}),fontProgress=h('progress',{max:1,value:0,id:'screenFontProgress',hidden:true}),fontState=h('p',{class:'help',id:'screenFontState',role:'status'});
 async function fontOperation(action,params={}){
  const receipt=await command('screen.font.'+action,params),until=Date.now()+22000;
@@ -1203,7 +1226,7 @@ const linkMode=select([['fixed','screen.link_fixed'],['auto','screen.link_auto']
 linkMode.id='screenLinkMode';linkRate.id='screenLinkRate';linkMaximum.id='screenLinkMaximum';
 async function linkRefresh(load=false){const d=await command('screen.link.get');if(load){linkMode.value=d.mode;linkRate.value=d.rate;linkMaximum.value=d.max_rate;}linkState.textContent=t('screen.link_status',{rate:d.actual_rate,state:d.state,errors:d.crc_errors,fallbacks:d.fallbacks});}
 const linkSection=section('screen.link',h('p',{class:'help',i18n:'screen.link_help'}),fieldRow('screen.link_mode',linkMode),fieldRow('screen.link_rate',linkRate),fieldRow('screen.link_maximum',linkMaximum),fieldRow('screen.link_apply',linkApply),h('div',{class:'row'},button('screen.load',()=>linkRefresh(true),{id:'screenLinkLoad'}),button('common.save',async()=>{await command('screen.link.set',{mode:linkMode.value,rate:Number(linkRate.value),max_rate:Number(linkMaximum.value),apply_now:linkApply.checked});await linkRefresh();},{id:'screenLinkSave'})),linkState);linkSection.id='screenLink';
-layout.id='screenLayout';reminder.id='screenReminders';weather.id='screenWeather';ota.id='screenOta';ota.open=true;
+layout.id='screenLayout';reminder.id='screenReminders';weather.id='screenWeather';ota.id='screenOta';
 const tabBar=h('div',{class:'screen-tabs',role:'tablist','aria-label':t('screen.title_main')}),tabPanels=h('div',{class:'screen-tab-panels'});
 const screenTabs={layout:[layout],appearance:[appearanceSection],display:[remotePageSection,languageSection,brightness,displayPolicy],album:[albumSection],services:[pushSection,cameraSection,weather,reminder,calibrationSection],resources:[recoverySection,fontSection,sensePackSection],advanced:[linkSection,moduleControl],diagnostics:[diagnosticSection]};
 function showScreenTab(key,focus=false){
@@ -1356,31 +1379,41 @@ function customUpdatePanel(){
   });
   const controls=h('div',{class:'row'},download);
   if(kind==='esp32'&&format==='signed'&&installed!==version){
-   const install=h('button',{class:'btn',type:'button'},tr('Install signed ESP32','安装签名 ESP32'));
+   const install=h('button',{class:'btn',type:'button','data-g3-install-esp32':version},tr('Install signed ESP32','安装签名 ESP32'));
    install.onclick=()=>UI.run(install,async()=>{
-    if(busy||generationAtRender!==generation||UI.identityChanged)return;
+    if(busy||generationAtRender!==generation||UI.identityChanged||versionFor(kind)===version)return;
     if(!await UI.confirm({title:tr('Install signed ESP32','安装签名 ESP32'),body:version+' · '+tr('Keep power connected. Device signature validation is required.','保持供电，设备将强制验证签名。'),ok:tr('Install','安装')}))return;
-    if(busy||generationAtRender!==generation||UI.identityChanged)return;
+    if(busy||generationAtRender!==generation||UI.identityChanged||versionFor(kind)===version)return;
     busy=true;check.disabled=true;download.disabled=true;
     try{
      const bytes=await g3Read(url,size);
      if(bytes.length!==size||await g3Sha256(bytes)!==sha256)throw Error(tr('Asset size or SHA256 mismatch','资源大小或 SHA256 校验失败'));
-     if(generationAtRender!==generation||UI.identityChanged)return;
+     if(generationAtRender!==generation||UI.identityChanged||versionFor(kind)===version)return;
      const r=await deviceFetch('/api/v1/ota/upload',{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:bytes});
      if(r.status!==202){let detail='';try{const reply=await DeviceAuth.decodeResponse(r);detail=[reply.code,reply.message].filter(Boolean).join(' · ');}catch{}throw Error('OTA HTTP '+r.status+(detail?' · '+detail:''));}
      state.textContent=tr('ESP32 accepted; reconnect after reboot.','ESP32 已接受升级，请重启后重新连接。');
     }catch(error){state.textContent=error.message;throw error;}finally{busy=false;check.disabled=false;download.disabled=false;}
    });controls.append(install);
   }
-  if((kind==='mcu'||kind==='firmware')&&installed!==version){
-   const install=h('button',{class:'btn',type:'button'},tr('Install MCU','安装 MCU'));
+  if((kind==='mcu'||kind==='firmware')&&size===421888&&installed!==version){
+   const install=h('button',{class:'btn',type:'button','data-g3-install-mcu':version},tr('Install MCU','安装 MCU'));
    install.onclick=()=>UI.run(install,async()=>{
-    if(busy||generationAtRender!==generation||UI.identityChanged)return;
+    if(busy||firmwareBusy||generationAtRender!==generation||UI.identityChanged||versionFor(kind)===version)return;
     busy=true;check.disabled=true;download.disabled=true;
-    try{await installFirmware(async()=>{const bytes=await g3Read(url,size);if(bytes.length!==size||await g3Sha256(bytes)!==sha256)throw Error(tr('Asset size or SHA256 mismatch','资源大小或 SHA256 校验失败'));if(generationAtRender!==generation||UI.identityChanged)throw Error('Update selection changed');return {bytes,sha256};});state.textContent=otaState.textContent;}catch(error){state.textContent=error.message;throw error;}finally{busy=false;check.disabled=false;download.disabled=false;}
+    const guard=()=>generationAtRender===generation&&!UI.identityChanged&&versionFor(kind)!==version;
+    try{
+     await installFirmware(async()=>{
+      const bytes=await g3VerifiedAsset(asset);
+      if(!guard())throw Error(t('screen.changed'));
+      return {bytes,sha256};
+     },{title:tr('Install MCU','安装 MCU'),
+        body:version+' · '+t('screen.online_confirm'),
+        guard,report:message=>{if(generationAtRender===generation&&!UI.identityChanged)state.textContent=message;}});
+    }catch(error){if(guard())state.textContent=otaState.textContent||error.message;throw error;}
+    finally{busy=false;check.disabled=false;download.disabled=false;}
    });controls.append(install);
   }
-  const label=displayName||({esp32:'ESP32 firmware',mcu:'Screen MCU firmware',sense:tr('Sense HD resources','Sense HD 资源'),font:tr('Font resource','字库资源'),firmware:tr('Screen MCU firmware','屏幕 MCU 固件')}[kind]||kind);
+  const label=displayName||({esp32:tr('ESP32 firmware','ESP32 固件'),mcu:tr('Screen MCU firmware','屏幕 MCU 固件'),sense:tr('Sense HD resources','Sense HD 资源'),font:tr('Font resource','字库资源'),firmware:tr('Screen MCU firmware','屏幕 MCU 固件')}[kind]||kind);
   rows.append(h('div',{class:'stack'},h('b',{},label),detail,hash,controls));
  }
  check.onclick=()=>UI.run(check,async()=>{
@@ -1418,5 +1451,5 @@ function screenRebootItem(){
  });
  return h('div',{class:'item'},h('div',{class:'grow'},h('b',{i18n:'screen.reboot'},t('screen.reboot')),h('span',{i18n:'screen.reboot_help'},t('screen.reboot_help'))),h('div',{class:'stack'},action,status));
 }
-window.ScreenUI={customUpdatePanel,localFirmwarePanel:()=>ota,runtimeLogPanel:()=>runtimeLogSection,screenRebootItem,customManifest:g3Manifest,customManifestUrl:g3ManifestUrl,customSha256:g3Sha256,status(s){root.hidden=s.hardware_model!=='BRY88BBA15G';if(root.hidden)return;deviceKey=s.device_id||s.id||deviceKey;const capsBefore=lastStatus?.capabilities;lastStatus=s.screen||{};previewPanel.hidden=!(lastStatus.capabilities&1073741824);sensePackSection.hidden=!(lastStatus.capabilities&1073741824);sensePackRead.disabled=!(lastStatus.capabilities&1073741824)||sensePackBusy;renderLayoutRecovery();if(!remotePageBusy)remotePageData=lastStatus.page;renderRemotePage();if(!diagBusy)diagStart.disabled=diagRead.disabled=!(lastStatus.capabilities&524288);pushSection.hidden=cameraSection.hidden=!(lastStatus.capabilities&4194304);albumSection.hidden=!(lastStatus.capabilities&4194304);const albumTab=document.querySelector("#screenTab_album");if(albumTab)albumTab.hidden=albumSection.hidden;linkSection.hidden=!(lastStatus.capabilities&16777216);pushSource.hidden=!(lastStatus.capabilities&33554432);addType.querySelector('option[value="8"]').disabled=!(lastStatus.capabilities&8388608);if(capsBefore!==lastStatus.capabilities){componentForm();renderAppearance();}fontUpload.disabled=appearanceBusy||!(lastStatus.capabilities&16384);if(appearanceSection.hidden===appearanceSupported())renderAppearance();moduleData=lastStatus.module;renderModule();renderCalibration(lastStatus.calibration);if(policyPending&&!policyDirty&&lastStatus.display?.applied_revision===policyPending){policyState.textContent=t('screen.policy_applied',{revision:policyPending});policyPending=0;}info.textContent=t(lastStatus.extension_supported?'screen.extension':'screen.factory')+' · '+t('screen.revisions',{saved:lastStatus.layout_revision||0,applied:lastStatus.mcu_layout_revision||0});if(!firmwareBusy&&!firmwareMessage)otaState.textContent=lastStatus.ota?.state||'';renderRecovery(lastStatus.recovery);renderStartup(lastStatus.startup);applyBrightnessData({settings:lastStatus.settings,request:lastStatus.settings_request,brightness:lastStatus.brightness});},load:loadLayout,enter:async()=>{if(!scene&&!loading)await loadLayout();},loadBrightness,loadPolicy,loadStartup,undo};
+window.ScreenUI={customUpdatePanel,localFirmwarePanel:()=>ota,runtimeLogPanel:()=>runtimeLogSection,screenRebootItem,customManifest:g3Manifest,customManifestUrl:g3ManifestUrl,customSha256:g3Sha256,status(s){root.hidden=s.hardware_model!=='BRY88BBA15G';if(root.hidden)return;deviceKey=s.device_id||s.id||deviceKey;const capsBefore=lastStatus?.capabilities;lastStatus=s.screen||{};previewPanel.hidden=!(lastStatus.capabilities&1073741824);sensePackSection.hidden=!(lastStatus.capabilities&1073741824);sensePackRead.disabled=!(lastStatus.capabilities&1073741824)||sensePackBusy;renderLayoutRecovery();if(!remotePageBusy)remotePageData=lastStatus.page;renderRemotePage();if(!diagBusy)diagStart.disabled=diagRead.disabled=!(lastStatus.capabilities&524288);pushSection.hidden=cameraSection.hidden=!(lastStatus.capabilities&4194304);albumSection.hidden=!(lastStatus.capabilities&4194304);const albumTab=document.querySelector("#screenTab_album");if(albumTab)albumTab.hidden=albumSection.hidden;linkSection.hidden=!(lastStatus.capabilities&16777216);pushSource.hidden=!(lastStatus.capabilities&33554432);addType.querySelector('option[value="8"]').disabled=!(lastStatus.capabilities&8388608);if(capsBefore!==lastStatus.capabilities){componentForm();renderAppearance();}fontUpload.disabled=appearanceBusy||!(lastStatus.capabilities&16384);if(appearanceSection.hidden===appearanceSupported())renderAppearance();moduleData=lastStatus.module;renderModule();renderCalibration(lastStatus.calibration);if(policyPending&&!policyDirty&&lastStatus.display?.applied_revision===policyPending){policyState.textContent=t('screen.policy_applied',{revision:policyPending});policyPending=0;}info.textContent=t(lastStatus.extension_supported?'screen.extension':'screen.factory')+' · '+t('screen.revisions',{saved:lastStatus.layout_revision||0,applied:lastStatus.mcu_layout_revision||0});if(!firmwareBusy&&!firmwareMessage){otaState.textContent='';otaProgress.value=0;}renderRecovery(lastStatus.recovery);renderStartup(lastStatus.startup);applyBrightnessData({settings:lastStatus.settings,request:lastStatus.settings_request,brightness:lastStatus.brightness});},load:loadLayout,enter:async()=>{if(!scene&&!loading)await loadLayout();},loadBrightness,loadPolicy,loadStartup,undo};
 })();
