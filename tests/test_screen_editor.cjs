@@ -478,6 +478,11 @@ test('G3 firmware page owns the local screen-MCU installer, not the Screen > Res
   assert.equal(panel.id,'screenOta');
   assert.ok(panel.querySelector('#screenFirmwareFile'));
   assert.ok(panel.querySelector('#screenFirmwareInstall'));
+  assert.equal(panel.tagName,'DIV');assert.equal(panel.querySelector('details'),null);
+  assert.equal(panel.querySelector('#screenFirmwareInstall').className,'btn primary');
+  assert.equal(panel.querySelector('#screenFirmwareInstall').type,'submit');
+  assert.ok(panel.querySelector('form.stack .field [data-i18n="fw.g3_mcu_file"]'));
+  assert.ok(panel.querySelector('progress#screenOtaProgress'));
  }finally{dom.window.close();}
 });
 test('G3 custom update source checks GitHub Pages manifests and downloads SHA256-verified assets',async()=>{
@@ -513,7 +518,29 @@ test('G3 custom update source checks GitHub Pages manifests and downloads SHA256
   download.click();await pending;
   assert.equal(urls.at(-1).url,'https://example.com/g3-ota/g3/beta/screen.bin');
   assert.equal(urls.at(-1).options.credentials,'omit');
-  assert.equal(writes.some(x=>x.action==='screen.update.start'||x.action==='ota.start'),false,'source checks only download verified assets; installation remains a separate local upload');
+  assert.equal(writes.some(x=>x.action==='screen.update.start'||x.action==='ota.start'),false,'source checks and downloads do not install');
+  // Reinstall the exact same version only on explicit confirmation.
+  panel.status({hardware_model:'BRY88BBA15G',version:'1.0.0',screen:{mcu_version:'iotcloud-screen-1.0.0'}});
+  click('#g3CustomOtaCheck');await pending;
+  const reinstall=w.document.querySelector('[data-g3-install-mcu]');
+  assert.equal(reinstall.textContent,'Reinstall MCU');
+  let uploads=0,polls=0,confirmed=false;
+  const md5=require('node:crypto').createHash('md5').update(payload).digest('hex');
+  w.UI.confirm=async options=>{assert.match(options.body,/currently installed version/);return confirmed;};
+  w.DeviceSession.fetch=async(url,options)=>{uploads++;assert.equal(url,'/api/v1/screen/ota/upload');assert.equal(options.body.length,payload.length);return {ok:true,json:async()=>({code:'ok',data:{sha256:sha,md5}})};};
+  w.command=async(action,params={})=>{
+   if(action==='status.get')return {screen:{extension_supported:true,recovery:{available:true,session:11}}};
+   writes.push({action,params});
+   if(action==='screen.update.get'){polls++;return {ota:{sha256:sha,state:polls===1?'staged_verified':'installed'},recovery:{available:true,session:polls===1?11:42,image_md5:md5,mode:'normal'}};}
+   return {};
+  };
+  reinstall.click();await pending;assert.equal(uploads,0,'cancel must not upload');
+  confirmed=true;w.setTimeout=(fn,ms)=>{if(ms===1000)setImmediate(fn);return 0;};
+  reinstall.click();await pending;
+  assert.equal(uploads,1);assert.equal(writes.filter(x=>x.action==='screen.update.start').length,1);
+  assert.equal(writes.filter(x=>x.action==='screen.update.install').length,1);
+  assert.match(w.document.querySelector('#g3CustomOtaState').textContent,/installed and running/);
+  assert.equal(w.ScreenUI.localFirmwarePanel().querySelector('#screenOtaProgress').value,100);
  }finally{dom.window.close();}
 });
 for(const [mcu,mode] of [
