@@ -1379,40 +1379,36 @@ function customUpdatePanel(){
   });
   const controls=h('div',{class:'row'},download);
   if(kind==='esp32'&&format==='signed'&&installed!==version){
-   const install=h('button',{class:'btn',type:'button'},tr('Install signed ESP32','安装签名 ESP32'));
+   const install=h('button',{class:'btn',type:'button','data-g3-install-esp32':version},tr('Install signed ESP32','安装签名 ESP32'));
    install.onclick=()=>UI.run(install,async()=>{
-    if(busy||generationAtRender!==generation||UI.identityChanged)return;
+    if(busy||generationAtRender!==generation||UI.identityChanged||versionFor(kind)===version)return;
     if(!await UI.confirm({title:tr('Install signed ESP32','安装签名 ESP32'),body:version+' · '+tr('Keep power connected. Device signature validation is required.','保持供电，设备将强制验证签名。'),ok:tr('Install','安装')}))return;
-    if(busy||generationAtRender!==generation||UI.identityChanged)return;
+    if(busy||generationAtRender!==generation||UI.identityChanged||versionFor(kind)===version)return;
     busy=true;check.disabled=true;download.disabled=true;
     try{
      const bytes=await g3Read(url,size);
      if(bytes.length!==size||await g3Sha256(bytes)!==sha256)throw Error(tr('Asset size or SHA256 mismatch','资源大小或 SHA256 校验失败'));
-     if(generationAtRender!==generation||UI.identityChanged)return;
+     if(generationAtRender!==generation||UI.identityChanged||versionFor(kind)===version)return;
      const r=await deviceFetch('/api/v1/ota/upload',{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:bytes});
      if(r.status!==202){let detail='';try{const reply=await DeviceAuth.decodeResponse(r);detail=[reply.code,reply.message].filter(Boolean).join(' · ');}catch{}throw Error('OTA HTTP '+r.status+(detail?' · '+detail:''));}
      state.textContent=tr('ESP32 accepted; reconnect after reboot.','ESP32 已接受升级，请重启后重新连接。');
     }catch(error){state.textContent=error.message;throw error;}finally{busy=false;check.disabled=false;download.disabled=false;}
    });controls.append(install);
   }
-  if((kind==='mcu'||kind==='firmware')&&size===421888){
-   // Same-version reinstall is intentional (repair/recovery), never automatic.
-   const same=installed===version;
-   const install=h('button',{class:'btn',type:'button','data-g3-install-mcu':version},
-    same?tr('Reinstall MCU','重新安装 MCU'):tr('Install MCU','安装 MCU'));
+  if((kind==='mcu'||kind==='firmware')&&size===421888&&installed!==version){
+   const install=h('button',{class:'btn',type:'button','data-g3-install-mcu':version},tr('Install MCU','安装 MCU'));
    install.onclick=()=>UI.run(install,async()=>{
-    if(busy||firmwareBusy||generationAtRender!==generation||UI.identityChanged)return;
+    if(busy||firmwareBusy||generationAtRender!==generation||UI.identityChanged||versionFor(kind)===version)return;
     busy=true;check.disabled=true;download.disabled=true;
-    const guard=()=>generationAtRender===generation&&!UI.identityChanged;
+    const guard=()=>generationAtRender===generation&&!UI.identityChanged&&versionFor(kind)!==version;
     try{
-     const sameNow=versionFor(kind)===version;
      await installFirmware(async()=>{
       const bytes=await g3VerifiedAsset(asset);
       if(!guard())throw Error(t('screen.changed'));
       return {bytes,sha256};
-     },{title: sameNow?tr('Reinstall MCU','重新安装 MCU'):tr('Install MCU','安装 MCU'),
-        body:version+' · '+(sameNow?tr('This is the currently installed version. Reinstall only if needed.','该版本与当前版本相同，仅在需要时重新安装。')+' ':'')+t('screen.online_confirm'),
-        guard,report:message=>{if(guard())state.textContent=message;}});
+     },{title:tr('Install MCU','安装 MCU'),
+        body:version+' · '+t('screen.online_confirm'),
+        guard,report:message=>{if(generationAtRender===generation&&!UI.identityChanged)state.textContent=message;}});
     }catch(error){if(guard())state.textContent=otaState.textContent||error.message;throw error;}
     finally{busy=false;check.disabled=false;download.disabled=false;}
    });controls.append(install);
