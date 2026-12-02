@@ -6,6 +6,25 @@ TC1 智能排插、M1 空气检测仪、A1 空气净化器、DAIKIN 大金空气
 
 **[打开 IoTCloud](https://phicomm-io.github.io/iotcloud/) · [本地直连](https://phicomm-io.github.io/local/) · [模拟演示](https://phicomm-io.github.io/#demos) · [使用指南](https://phicomm-io.github.io/#install)**
 
+## 本分支增强：大金 G3 WebUI
+
+本仓库基于 [phicomm-io/iotcloud-community-frontend](https://github.com/phicomm-io/iotcloud-community-frontend)。本分支主要针对大金 G3（BRY88BBA15G）增强设备本地界面，与 ESP32、SWM34S MCU 同步开发。以下按本次开发上游基线（`128b64a`）概括改动，上游后续版本可能包含类似功能。
+
+| 方向 | 本分支主要改动 |
+| --- | --- |
+| Sense 首页预览 | 按 MCU 首页几何布局预览小时、分钟、叠放的小秒、天气和底部三列传感器；首页保持固定布局，仅允许调整三项本地传感器绑定。其他支持的场景仍按原布局编辑机制。 |
+| 天气与资源 | 支持 Sense HD 资源管理、天气预览及资源传输状态；上传支持显式替换及有效会话的确认偏移续传，默认 512 字节，校验大小、CRC、会话与确认结果。 |
+| 独立相册设置 | 提供相册优先级、亮度、外部电源/电池超时、单击/双击/手动退出等持久化设置，配合 HA 全屏相册工作。 |
+| 页面重组 | 屏幕设置聚焦布局与外观；资源页集中启动控制、字体及 Sense HD；固件升级集中 ESP32/MCU；G3 运行日志归入诊断；通用设置支持菜单隐藏。修正文案、文件选择和重复数字显示。 |
+| 配置与维护 | 完整配置备份/恢复入口及范围说明、屏幕重启入口、真实设备能力和状态驱动控件。 |
+| 固件升级 | 官方源复用 `ota.check`、`ota.install` 等已有接口；ESP32/MCU 本地升级，明确勾选才允许未签名 RAW；自建 G3 Dev 源提供摘要校验及直接安装入口。在线安装的端到端可靠性及具体失败反馈仍需验证。 |
+
+**实机验收配套（2026-12-02）：** WebUI [f6a1762](https://github.com/doa2011/iotcloud-community-frontend/commit/f6a1762058d17730d9f4023b1e33d8223f9616f5)，ESP32 [99391ab](https://github.com/doa2011/iotcloud-community-firmware/commit/99391ab70829b100f9ccd5dbf508b92608bd6a2f)，MCU [fe513a5](https://github.com/doa2011/iotcloud-bry88bba15g-screenmcu/commit/fe513a5c765b515e05b8dfb576c9b4651281f22e)。[验收前端完整 CI](https://github.com/doa2011/iotcloud-community-frontend/actions/runs/46693528990) · [主线归档 CI](https://github.com/doa2011/iotcloud-community-frontend/actions/runs/46801810642)。
+
+前端由 ESP32 的 `frontend.lock.json` 固定完整提交与归档 SHA-256，不能只更新网页而不重建固件。上述基线的 `frontend.tar.gz` 校验值为 `56fa7ce03278c688e7d4e08db608055876a45dcd5c318821dd9a88781c0d3c90`；发布状态以对应 CI/Release 为准。
+
+配套：[ESP32 固件](https://github.com/doa2011/iotcloud-community-firmware) · [屏幕 MCU](https://github.com/doa2011/iotcloud-bry88bba15g-screenmcu) · [Home Assistant 集成](https://github.com/doa2011/daikin-g3-ha) · [G3 Dev 升级源](https://doa2011.github.io/g3-ota/g3/dev/manifest.json)。资源原始素材遵循各自许可，不公开再分发 HTC 专有资源包。
+
 ## 功能与源码
 
 - **设备页面**：TC1 插口、功率与定时；M1 / DAIKIN 空气读数、显示与联动；A1 风机、滤芯、灯环与自动模式；S30M-V1B 单路开关、计量、童锁和上电策略。控件按固件能力显示。
