@@ -1224,7 +1224,7 @@ const D={
  'mcu.stock11':['Factory 11.x: recommended for the first open firmware release. Back up the factory MCU before flashing.','原厂 11.x：建议优先使用开源固件，刷入前请备份原厂 MCU。'],
  'mcu.stock17':['Factory 17.x (including 17.1.2.3) differs substantially. Keep the factory MCU until a 17.x image has been obtained and analyzed.','原厂 17.x（包括 17.1.2.3）差异较大，请先保留原厂 MCU，等取得 17.x 固件并完成分析后再考虑刷入。'],
  'mcu.unverified':['This MCU version has not been verified. Keep its original version text when reporting an issue.','此 MCU 版本尚未验证，反馈问题时请保留完整的原始版本号。'],
- 'common.retry':['Retry','重试']
+ 'common.retry':['Retry','重试'],
  "screen.weather_performance":["Weather animation performance","天气动画性能"],
  "screen.weather_perf_help":["These controls affect Sense weather only. Complexity changes redraw batching, not sprite resolution, alpha quality or particle count. The clock is unchanged.","这些设置仅作用于 Sense 天气动画。绘制复杂度只调整重绘区域的合并方式，不降低素材分辨率、透明度或粒子数量；时钟不受影响。"],
  "screen.weather_perf_mode":["Frame pacing","刷新节奏"],
