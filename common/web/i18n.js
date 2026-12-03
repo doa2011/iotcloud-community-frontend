@@ -1225,26 +1225,6 @@ const D={
  'mcu.stock17':['Factory 17.x (including 17.1.2.3) differs substantially. Keep the factory MCU until a 17.x image has been obtained and analyzed.','原厂 17.x（包括 17.1.2.3）差异较大，请先保留原厂 MCU，等取得 17.x 固件并完成分析后再考虑刷入。'],
  'mcu.unverified':['This MCU version has not been verified. Keep its original version text when reporting an issue.','此 MCU 版本尚未验证，反馈问题时请保留完整的原始版本号。'],
  'common.retry':['Retry','重试']
-};
-const KEY='phicomm.language';
-let preference='auto';try{preference=localStorage.getItem(KEY)||'auto';}catch{}
-const detect=()=>{for(const l of navigator.languages||[navigator.language||'en']){const s=l.toLowerCase();if(s.startsWith('zh'))return 'zh-CN';if(s.startsWith('en'))return 'en';}return 'en';};
-const listeners=[];
-const I18N={
- lang:preference==='auto'?detect():preference,preference,
- has:k=>Object.hasOwn(D,k),
- t(k,vars){const e=D[k];let s=e?e[I18N.lang==='zh-CN'?1:0]:k;if(!e)console.warn('i18n missing',k);
-  if(vars)s=s.replace(/\{(\w+)\}/g,(_,n)=>vars[n]??'');return s;},
- apply(root=document){
-  document.documentElement.lang=I18N.lang;
-  root.querySelectorAll('[data-i18n]').forEach(el=>{if(el.dataset.i18n)el.textContent=I18N.t(el.dataset.i18n);});
-  root.querySelectorAll('[data-i18n-ph]').forEach(el=>el.placeholder=I18N.t(el.dataset.i18nPh));
-  root.querySelectorAll('[data-i18n-aria]').forEach(el=>el.setAttribute('aria-label',I18N.t(el.dataset.i18nAria)));
- },
- set(p){I18N.preference=p;try{localStorage.setItem(KEY,p);}catch{}I18N.lang=p==='auto'?detect():p;I18N.apply();listeners.forEach(f=>f());},
- onChange:f=>listeners.push(f),
- keys:()=>Object.keys(D),
- extend:o=>Object.assign(D,o),
  "screen.weather_performance":["Weather animation performance","天气动画性能"],
  "screen.weather_perf_help":["These controls affect Sense weather only. Complexity changes redraw batching, not sprite resolution, alpha quality or particle count. The clock is unchanged.","这些设置仅作用于 Sense 天气动画。绘制复杂度只调整重绘区域的合并方式，不降低素材分辨率、透明度或粒子数量；时钟不受影响。"],
  "screen.weather_perf_mode":["Frame pacing","刷新节奏"],
@@ -1265,6 +1245,26 @@ const I18N={
  "screen.weather_perf_queued":["Saved; waiting for the screen link","已保存，等待屏幕连接"],
  "screen.weather_perf_idle":["Settings have not been applied yet","设置尚未应用"],
  "screen.weather_perf_unsupported":["Update both ESP32 and screen MCU firmware to enable these controls","请同时更新 ESP32 与屏幕 MCU 固件以启用此功能"]
+};
+const KEY='phicomm.language';
+let preference='auto';try{preference=localStorage.getItem(KEY)||'auto';}catch{}
+const detect=()=>{for(const l of navigator.languages||[navigator.language||'en']){const s=l.toLowerCase();if(s.startsWith('zh'))return 'zh-CN';if(s.startsWith('en'))return 'en';}return 'en';};
+const listeners=[];
+const I18N={
+ lang:preference==='auto'?detect():preference,preference,
+ has:k=>Object.hasOwn(D,k),
+ t(k,vars){const e=D[k];let s=e?e[I18N.lang==='zh-CN'?1:0]:k;if(!e)console.warn('i18n missing',k);
+  if(vars)s=s.replace(/\{(\w+)\}/g,(_,n)=>vars[n]??'');return s;},
+ apply(root=document){
+  document.documentElement.lang=I18N.lang;
+  root.querySelectorAll('[data-i18n]').forEach(el=>{if(el.dataset.i18n)el.textContent=I18N.t(el.dataset.i18n);});
+  root.querySelectorAll('[data-i18n-ph]').forEach(el=>el.placeholder=I18N.t(el.dataset.i18nPh));
+  root.querySelectorAll('[data-i18n-aria]').forEach(el=>el.setAttribute('aria-label',I18N.t(el.dataset.i18nAria)));
+ },
+ set(p){I18N.preference=p;try{localStorage.setItem(KEY,p);}catch{}I18N.lang=p==='auto'?detect():p;I18N.apply();listeners.forEach(f=>f());},
+ onChange:f=>listeners.push(f),
+ keys:()=>Object.keys(D),
+ extend:o=>Object.assign(D,o)
 };
 document.documentElement.lang=I18N.lang;
 window.addEventListener('languagechange',()=>{if(I18N.preference==='auto')I18N.set('auto');});
