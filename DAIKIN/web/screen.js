@@ -908,10 +908,10 @@ const weatherPerfMode=select([[0,'screen.weather_perf_auto'],[1,'screen.weather_
  weatherPerfState=h('p',{class:'help',id:'screenWeatherPerfState',role:'status'});
 let weatherPerfData=null,weatherPerfBusy=false;
 function renderWeatherPerf(data){
- if(data)weatherPerfData=data;
+ const refreshValues=!!data;if(data)weatherPerfData=data;
  const d=weatherPerfData||{supported:false,state:'unsupported',mode:0,complexity:1,interval_ms:50};
- weatherPerfMode.value=String(d.mode??0);weatherPerfComplexity.value=String(d.complexity??1);
- weatherPerfInterval.value=String(d.interval_ms??50);weatherPerfIntervalValue.textContent=weatherPerfInterval.value+' ms';
+ if(refreshValues){weatherPerfMode.value=String(d.mode??0);weatherPerfComplexity.value=String(d.complexity??1);weatherPerfInterval.value=String(d.interval_ms??50);}
+ weatherPerfIntervalValue.textContent=weatherPerfInterval.value+' ms';
  const supported=!!d.supported;
  weatherPerfMode.disabled=weatherPerfComplexity.disabled=weatherPerfBusy||!supported;
  weatherPerfInterval.disabled=weatherPerfBusy||!supported||Number(weatherPerfMode.value)===0;
@@ -939,7 +939,7 @@ async function saveWeatherPerformance(){
   throw Error(t('screen.weather_perf_timeout'));
  }finally{weatherPerfBusy=false;renderWeatherPerf();}
 }
-weatherPerfMode.addEventListener('change',()=>renderWeatherPerf());
+weatherPerfMode.addEventListener('change',()=>{weatherPerfInterval.disabled=weatherPerfBusy||!weatherPerfData?.supported||Number(weatherPerfMode.value)===0;});
 weatherPerfInterval.addEventListener('input',()=>{weatherPerfIntervalValue.textContent=weatherPerfInterval.value+' ms';});
 const weatherPerfSave=button('screen.weather_perf_save',saveWeatherPerformance,{id:'screenWeatherPerfSave',disabled:true});
 const weatherPerfSection=section('screen.weather_performance',h('p',{class:'help',i18n:'screen.weather_perf_help'}),fieldRow('screen.weather_perf_mode',weatherPerfMode),fieldRow('screen.weather_perf_complexity',weatherPerfComplexity),fieldRow('screen.weather_perf_interval',h('div',{class:'stack'},weatherPerfInterval,weatherPerfIntervalValue)),weatherPerfSave,weatherPerfState);
