@@ -1244,7 +1244,27 @@ const I18N={
  set(p){I18N.preference=p;try{localStorage.setItem(KEY,p);}catch{}I18N.lang=p==='auto'?detect():p;I18N.apply();listeners.forEach(f=>f());},
  onChange:f=>listeners.push(f),
  keys:()=>Object.keys(D),
- extend:o=>Object.assign(D,o)
+ extend:o=>Object.assign(D,o),
+ "screen.weather_performance":["Weather animation performance","天气动画性能"],
+ "screen.weather_perf_help":["These controls affect Sense weather only. Complexity changes redraw batching, not sprite resolution, alpha quality or particle count. The clock is unchanged.","这些设置仅作用于 Sense 天气动画。绘制复杂度只调整重绘区域的合并方式，不降低素材分辨率、透明度或粒子数量；时钟不受影响。"],
+ "screen.weather_perf_mode":["Frame pacing","刷新节奏"],
+ "screen.weather_perf_auto":["Automatic (recommended)","自动（推荐）"],
+ "screen.weather_perf_manual":["Manual","手动"],
+ "screen.weather_perf_complexity":["Redraw complexity","绘制复杂度"],
+ "screen.weather_perf_high":["Fine-grained","细腻"],
+ "screen.weather_perf_balanced":["Balanced","均衡"],
+ "screen.weather_perf_light":["Low overhead","低开销"],
+ "screen.weather_perf_interval":["Animation interval (ms)","动画间隔（毫秒）"],
+ "screen.weather_perf_save":["Apply performance settings","应用性能设置"],
+ "screen.weather_perf_status":["{state} · effective {interval} ms · {draws} draw calls · peak {max} μs","{state} · 当前间隔 {interval} ms · 绘制调用 {draws} 次 · 峰值 {max} μs"],
+ "screen.weather_perf_pending":["Waiting for screen MCU confirmation…","等待屏幕 MCU 确认…"],
+ "screen.weather_perf_syncing":["Synchronizing settings…","正在同步设置…"],
+ "screen.weather_perf_complete":["Applied","已应用"],
+ "screen.weather_perf_timeout":["The screen MCU did not confirm the settings","屏幕 MCU 未确认设置"],
+ "screen.weather_perf_mcu_rejected":["The screen MCU rejected the settings","屏幕 MCU 拒绝了设置"],
+ "screen.weather_perf_queued":["Saved; waiting for the screen link","已保存，等待屏幕连接"],
+ "screen.weather_perf_idle":["Settings have not been applied yet","设置尚未应用"],
+ "screen.weather_perf_unsupported":["Update both ESP32 and screen MCU firmware to enable these controls","请同时更新 ESP32 与屏幕 MCU 固件以启用此功能"]
 };
 document.documentElement.lang=I18N.lang;
 window.addEventListener('languagechange',()=>{if(I18N.preference==='auto')I18N.set('auto');});

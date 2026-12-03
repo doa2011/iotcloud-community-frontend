@@ -733,7 +733,7 @@ const hostRow=fieldRow('screen.host',host),keyRow=fieldRow('screen.key',key),cle
 function weatherProviderFields(){const free=provider.value==='openmeteo';hostRow.hidden=provider.value!=='qweather';keyRow.hidden=clearKeyRow.hidden=free;host.disabled=hostRow.hidden;key.disabled=clearKey.disabled=free;}
 provider.addEventListener('change',weatherProviderFields);weatherProviderFields();
 const verifyTls=input('','checkbox',{id:'screenWeatherVerifyTls'});
-async function loadWeather(){const r=await command('screen.weather.get'),c=r.config||{};provider.value=c.provider||'openmeteo';weatherEnabled.checked=!!c.enabled;verifyTls.checked=c.verify_tls===true;host.value=c.host||'';key.value='';key.placeholder=c.key_set?t('screen.key_saved'):'';clearKey.checked=false;lat.value=c.latitude??0;lon.value=c.longitude??0;place.value=c.label||'';interval.value=c.interval||900;weatherProviderFields();weatherState.textContent=[r.provider,r.location,r.text,r.temperature==null?'':r.temperature+' °C',r.error].filter(Boolean).join(' · ');}
+async function loadWeather(){const r=await command('screen.weather.get'),c=r.config||{};provider.value=c.provider||'openmeteo';weatherEnabled.checked=!!c.enabled;verifyTls.checked=c.verify_tls===true;host.value=c.host||'';key.value='';key.placeholder=c.key_set?t('screen.key_saved'):'';clearKey.checked=false;lat.value=c.latitude??0;lon.value=c.longitude??0;place.value=c.label||'';interval.value=c.interval||900;weatherProviderFields();weatherState.textContent=[r.provider,r.location,r.text,r.temperature==null?'':r.temperature+' °C',r.error].filter(Boolean).join(' · ');await loadWeatherPerformance();}
 Object.entries({screenWeatherProvider:provider,screenWeatherEnabled:weatherEnabled,screenWeatherHost:host,screenWeatherKey:key,screenWeatherClear:clearKey,screenWeatherLat:lat,screenWeatherLon:lon,screenWeatherPlace:place,screenWeatherInterval:interval}).forEach(([id,el])=>el.id=id);
 
 const previewMode=h('select',{id:'screenSensePreviewMode'},...['sun','partly','cloud','rain','storm','snow','night','fog'].map((kind,i)=>h('option',{value:String(i+1)},t('screen.sense_'+kind))));
@@ -901,7 +901,50 @@ const sensePackRead=button('screen.sense_pack_read',async()=>{const r=await refr
 const sensePackSection=section('screen.sense_assets',h('p',{class:'help',i18n:'screen.sense_pack_help'}),
  fieldRow('screen.sense_pack_file',sensePackFile),h('div',{class:'row'},sensePackInstall,sensePackRead),
  sensePackProgress,sensePackInfo,sensePackState);sensePackSection.id='screenSenseAssets';
-const weather=section('screen.weather',button('screen.load',loadWeather),fieldRow('screen.enabled',weatherEnabled),fieldRow('screen.provider',provider),hostRow,keyRow,clearKeyRow,fieldRow('screen.latitude',lat),fieldRow('screen.longitude',lon),fieldRow('screen.location',place),fieldRow('screen.interval',interval),fieldRow('screen.verify_tls',verifyTls),h('div',{class:'row'},button('common.save',async()=>{const free=provider.value==='openmeteo',c={enabled:weatherEnabled.checked,provider:provider.value,latitude:Number(lat.value),longitude:Number(lon.value),label:place.value,interval:Number(interval.value),verify_tls:verifyTls.checked,clear_key:free||clearKey.checked};if(provider.value==='qweather')c.host=host.value;if(!free&&key.value)c.key=key.value;await command('screen.weather.set',c);await loadWeather();}),button('screen.refresh',async()=>{await command('screen.weather.refresh');await loadWeather();})),weatherState,previewPanel,h('p',{class:'help'},h('a',{href:'https://open-meteo.com/',target:'_blank',rel:'noopener'},'Open-Meteo · CC BY 4.0'),' · ',h('a',{href:'https://www.qweather.com/',target:'_blank',rel:'noopener'},'QWeather'),' · ',h('a',{href:'https://www.seniverse.com/',target:'_blank',rel:'noopener'},'Seniverse'),' · ',h('a',{href:'https://openweathermap.org/',target:'_blank',rel:'noopener'},'OpenWeather')));
+const weatherPerfMode=select([[0,'screen.weather_perf_auto'],[1,'screen.weather_perf_manual']],0),
+ weatherPerfComplexity=select([[0,'screen.weather_perf_high'],[1,'screen.weather_perf_balanced'],[2,'screen.weather_perf_light']],1),
+ weatherPerfInterval=input(50,'range',{id:'screenWeatherPerfInterval',min:33,max:100,step:1}),
+ weatherPerfIntervalValue=h('output',{id:'screenWeatherPerfIntervalValue'},'50 ms'),
+ weatherPerfState=h('p',{class:'help',id:'screenWeatherPerfState',role:'status'});
+let weatherPerfData=null,weatherPerfBusy=false;
+function renderWeatherPerf(data){
+ if(data)weatherPerfData=data;
+ const d=weatherPerfData||{supported:false,state:'unsupported',mode:0,complexity:1,interval_ms:50};
+ weatherPerfMode.value=String(d.mode??0);weatherPerfComplexity.value=String(d.complexity??1);
+ weatherPerfInterval.value=String(d.interval_ms??50);weatherPerfIntervalValue.textContent=weatherPerfInterval.value+' ms';
+ const supported=!!d.supported;
+ weatherPerfMode.disabled=weatherPerfComplexity.disabled=weatherPerfBusy||!supported;
+ weatherPerfInterval.disabled=weatherPerfBusy||!supported||Number(weatherPerfMode.value)===0;
+ weatherPerfSave.disabled=weatherPerfBusy||!supported;
+ const state=d.state||'idle';
+ weatherPerfState.textContent=!supported?t('screen.weather_perf_unsupported'):
+  state==='complete'&&d.available?t('screen.weather_perf_status',{state:t('screen.weather_perf_complete'),interval:d.effective_interval_ms||d.interval_ms,draws:d.draw_calls||0,max:d.draw_max_us||0}):
+  t('screen.weather_perf_'+(state==='pending'?'pending':state==='timeout'?'timeout':state==='mcu_rejected'?'mcu_rejected':state==='queued'?'queued':state==='syncing'?'syncing':'idle'));
+}
+async function loadWeatherPerformance(){const d=await command('screen.weather.performance.get');renderWeatherPerf(d);return d;}
+async function saveWeatherPerformance(){
+ if(weatherPerfBusy)return;
+ const params={mode:Number(weatherPerfMode.value),complexity:Number(weatherPerfComplexity.value),interval_ms:Number(weatherPerfInterval.value)};
+ if(!Number.isInteger(params.mode)||params.mode<0||params.mode>1||!Number.isInteger(params.complexity)||params.complexity<0||params.complexity>2||!Number.isInteger(params.interval_ms)||params.interval_ms<33||params.interval_ms>100)throw Error(t('screen.invalid'));
+ weatherPerfBusy=true;renderWeatherPerf();weatherPerfState.textContent=t('screen.weather_perf_pending');
+ try{
+  await command('screen.weather.performance.set',params);
+  const deadline=Date.now()+6500;
+  while(Date.now()<deadline){
+   const d=await command('screen.weather.performance.get');renderWeatherPerf(d);
+   if(d.available&&d.state==='complete'&&d.mode===params.mode&&d.complexity===params.complexity&&d.interval_ms===params.interval_ms)return;
+   if(d.state==='mcu_rejected'||d.state==='timeout')throw Error(t('screen.weather_perf_'+d.state));
+   await new Promise(resolve=>setTimeout(resolve,250));
+  }
+  throw Error(t('screen.weather_perf_timeout'));
+ }finally{weatherPerfBusy=false;renderWeatherPerf();}
+}
+weatherPerfMode.addEventListener('change',()=>renderWeatherPerf());
+weatherPerfInterval.addEventListener('input',()=>{weatherPerfIntervalValue.textContent=weatherPerfInterval.value+' ms';});
+const weatherPerfSave=button('screen.weather_perf_save',saveWeatherPerformance,{id:'screenWeatherPerfSave',disabled:true});
+const weatherPerfSection=section('screen.weather_performance',h('p',{class:'help',i18n:'screen.weather_perf_help'}),fieldRow('screen.weather_perf_mode',weatherPerfMode),fieldRow('screen.weather_perf_complexity',weatherPerfComplexity),fieldRow('screen.weather_perf_interval',h('div',{class:'stack'},weatherPerfInterval,weatherPerfIntervalValue)),weatherPerfSave,weatherPerfState);
+weatherPerfSection.open=true;I18N.onChange(()=>renderWeatherPerf());
+const weather=section('screen.weather',button('screen.load',loadWeather),fieldRow('screen.enabled',weatherEnabled),fieldRow('screen.provider',provider),hostRow,keyRow,clearKeyRow,fieldRow('screen.latitude',lat),fieldRow('screen.longitude',lon),fieldRow('screen.location',place),fieldRow('screen.interval',interval),fieldRow('screen.verify_tls',verifyTls),h('div',{class:'row'},button('common.save',async()=>{const free=provider.value==='openmeteo',c={enabled:weatherEnabled.checked,provider:provider.value,latitude:Number(lat.value),longitude:Number(lon.value),label:place.value,interval:Number(interval.value),verify_tls:verifyTls.checked,clear_key:free||clearKey.checked};if(provider.value==='qweather')c.host=host.value;if(!free&&key.value)c.key=key.value;await command('screen.weather.set',c);await loadWeather();}),button('screen.refresh',async()=>{await command('screen.weather.refresh');await loadWeather();})),weatherState,weatherPerfSection,previewPanel,h('p',{class:'help'},h('a',{href:'https://open-meteo.com/',target:'_blank',rel:'noopener'},'Open-Meteo · CC BY 4.0'),' · ',h('a',{href:'https://www.qweather.com/',target:'_blank',rel:'noopener'},'QWeather'),' · ',h('a',{href:'https://www.seniverse.com/',target:'_blank',rel:'noopener'},'Seniverse'),' · ',h('a',{href:'https://openweathermap.org/',target:'_blank',rel:'noopener'},'OpenWeather')));
 const file=input('','file',{accept:'.bin',id:'screenFirmwareFile'}),otaState=h('p',{class:'help',id:'screenOtaState',role:'status'});
 const otaProgress=h('progress',{max:100,value:0,id:'screenOtaProgress','aria-label':t('fw.g3_screen')});
 const uploadHash=h('p',{class:'help',id:'screenUploadHash'});
