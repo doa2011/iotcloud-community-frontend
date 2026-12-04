@@ -76,7 +76,7 @@ const server=http.createServer(async(req,res)=>{
  else if(action==='screen.weather.get')data={config:weatherConfig};
  else if(action==='screen.weather.set')weatherConfig={...weatherConfig,...params,key_set:params.provider!=='openmeteo'};
  else if(action==='screen.weather.performance.get'){
-  if(weatherPerfPending){if(weatherPerfPending.wait--<=0){weatherPerformance={...weatherPerfPending.params,available:true,applied:true,state:'complete',effective_interval_ms:weatherPerfPending.params.mode===0?50:weatherPerfPending.params.interval_ms};weatherPerfPending=null;}}
+  if(weatherPerfPending){if(weatherPerfPending.wait--<=0){weatherPerformance={...weatherPerformance,...weatherPerfPending.params,available:true,applied:true,state:'complete',effective_interval_ms:weatherPerfPending.params.mode===0?50:weatherPerfPending.params.interval_ms};weatherPerfPending=null;}}
   data={...weatherPerformance};
  }
  else if(action==='screen.weather.performance.set'){
