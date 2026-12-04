@@ -1224,7 +1224,27 @@ const D={
  'mcu.stock11':['Factory 11.x: recommended for the first open firmware release. Back up the factory MCU before flashing.','原厂 11.x：建议优先使用开源固件，刷入前请备份原厂 MCU。'],
  'mcu.stock17':['Factory 17.x (including 17.1.2.3) differs substantially. Keep the factory MCU until a 17.x image has been obtained and analyzed.','原厂 17.x（包括 17.1.2.3）差异较大，请先保留原厂 MCU，等取得 17.x 固件并完成分析后再考虑刷入。'],
  'mcu.unverified':['This MCU version has not been verified. Keep its original version text when reporting an issue.','此 MCU 版本尚未验证，反馈问题时请保留完整的原始版本号。'],
- 'common.retry':['Retry','重试']
+ 'common.retry':['Retry','重试'],
+ "screen.weather_performance":["Weather animation performance","天气动画性能"],
+ "screen.weather_perf_help":["These controls affect Sense weather only. Detail changes particle density; all levels retain HD sprites, antialiasing and alpha quality. The clock is unchanged. Live FPS and render timing are reported below.","这些设置仅作用于 Sense 天气动画。细节档位会调整粒子密度，但所有档位均保留 HD 素材、抗锯齿和透明度质量；时钟不受影响。下方显示实际帧率和绘制耗时。"],
+ "screen.weather_perf_mode":["Frame pacing","刷新节奏"],
+ "screen.weather_perf_auto":["Automatic (recommended)","自动（推荐）"],
+ "screen.weather_perf_manual":["Manual","手动"],
+ "screen.weather_perf_complexity":["Weather detail","天气细节"],
+ "screen.weather_perf_high":["Full detail","细腻"],
+ "screen.weather_perf_balanced":["Balanced detail","均衡"],
+ "screen.weather_perf_light":["Reduced particles","流畅"],
+ "screen.weather_perf_interval":["Animation interval (ms)","动画间隔（毫秒）"],
+ "screen.weather_perf_save":["Apply performance settings","应用性能设置"],
+ "screen.weather_perf_status":["{state} · {fps} FPS · {particles} active particles · {interval} ms target · {draws} draw calls · peak {max} μs","{state} · 实际 {fps} FPS · 活跃粒子 {particles} 个 · 目标间隔 {interval} ms · 绘制调用 {draws} 次 · 峰值 {max} μs"],
+ "screen.weather_perf_pending":["Waiting for screen MCU confirmation…","等待屏幕 MCU 确认…"],
+ "screen.weather_perf_syncing":["Synchronizing settings…","正在同步设置…"],
+ "screen.weather_perf_complete":["Applied","已应用"],
+ "screen.weather_perf_timeout":["The screen MCU did not confirm the settings","屏幕 MCU 未确认设置"],
+ "screen.weather_perf_mcu_rejected":["The screen MCU rejected the settings","屏幕 MCU 拒绝了设置"],
+ "screen.weather_perf_queued":["Saved; waiting for the screen link","已保存，等待屏幕连接"],
+ "screen.weather_perf_idle":["Settings have not been applied yet","设置尚未应用"],
+ "screen.weather_perf_unsupported":["Update both ESP32 and screen MCU firmware to enable these controls","请同时更新 ESP32 与屏幕 MCU 固件以启用此功能"]
 };
 const KEY='phicomm.language';
 let preference='auto';try{preference=localStorage.getItem(KEY)||'auto';}catch{}
