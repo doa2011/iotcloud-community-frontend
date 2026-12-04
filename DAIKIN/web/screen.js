@@ -949,6 +949,7 @@ async function saveWeatherPerformance(){
 weatherPerfMode.addEventListener('change',()=>{weatherPerfDirty=true;weatherPerfInterval.disabled=weatherPerfBusy||!weatherPerfData?.supported||Number(weatherPerfMode.value)===0;});
 weatherPerfComplexity.addEventListener('change',()=>{weatherPerfDirty=true;});
 weatherPerfInterval.addEventListener('input',()=>{weatherPerfDirty=true;weatherPerfIntervalValue.textContent=weatherPerfInterval.value+' ms';});
+weatherPerfMode.id='screenWeatherPerfMode';weatherPerfComplexity.id='screenWeatherPerfComplexity';
 const weatherPerfSave=button('screen.weather_perf_save',saveWeatherPerformance,{id:'screenWeatherPerfSave',disabled:true});
 const weatherPerfSection=section('screen.weather_performance',h('p',{class:'help',i18n:'screen.weather_perf_help'}),fieldRow('screen.weather_perf_mode',weatherPerfMode),fieldRow('screen.weather_perf_complexity',weatherPerfComplexity),fieldRow('screen.weather_perf_interval',h('div',{class:'stack'},weatherPerfInterval,weatherPerfIntervalValue)),weatherPerfSave,weatherPerfState);
 weatherPerfSection.open=true;I18N.onChange(()=>renderWeatherPerf());
