@@ -1334,17 +1334,31 @@ function g3Manifest(value,url,channel){
  if(!Object.keys(components).length)throw Error('Empty G3 manifest');
  return {build:value.build,components,changelog:Array.isArray(value.changelog)?value.changelog.filter(s=>typeof s==='string').slice(0,20).map(s=>s.slice(0,300)):[]};
 }
-async function g3Read(url,max){
- const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),30000);
+async function g3Read(url,max,onProgress){
+ const controller=new AbortController();let timer,expired=false,reader,finished=false;
+ const arm=()=>{clearTimeout(timer);timer=setTimeout(()=>{expired=true;controller.abort();},30000);};
+ arm();
  try{
   const response=await fetch(url,{cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:controller.signal});
   if(!response.ok)throw Error('HTTP '+response.status);
   if(!response.body?.getReader)throw Error('Streaming fetch unavailable');
-  const reader=response.body.getReader(),chunks=[];let size=0;
-  try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>max)throw Error('Response too large');chunks.push(value);}}
-  finally{await reader.cancel().catch(()=>{});}
+  arm();reader=response.body.getReader();const chunks=[];let size=0;
+  while(true){
+   const {done,value}=await reader.read();
+   if(expired)throw Error('OTA download stalled: no data for 30 seconds');
+   if(done){finished=true;break;}
+   if(!value.length)continue;
+   size+=value.length;if(size>max)throw Error('Response too large');
+   chunks.push(value);arm();onProgress?.(size,max);
+  }
   const out=new Uint8Array(size);let at=0;for(const chunk of chunks){out.set(chunk,at);at+=chunk.length;}return out;
- }finally{clearTimeout(timer);}
+ }catch(error){
+  if(expired)throw Error('OTA download stalled: no data for 30 seconds');
+  throw error;
+ }finally{
+  clearTimeout(timer);
+  if(reader&&!finished){try{Promise.resolve(reader.cancel()).catch(()=>{});}catch{}}
+ }
 }
 
 /* Native Web Crypto is unavailable on a device's plain HTTP LAN WebUI.
@@ -1365,8 +1379,8 @@ async function g3Sha256(bytes){
  }
  return Array.from(H,x=>x.toString(16).padStart(8,'0')).join('');
 }
-async function g3VerifiedAsset(a){
- const bytes=await g3Read(a.url,a.size);
+async function g3VerifiedAsset(a,onProgress){
+ const bytes=await g3Read(a.url,a.size,onProgress);
  if(bytes.length!==a.size||await g3Sha256(bytes)!==a.sha256)throw Error('Asset size or SHA256 mismatch');
  return bytes;
 }
@@ -1427,6 +1441,7 @@ function customUpdatePanel(){
  }
  function renderAsset(asset,displayName){
   const {kind,version,size,sha256,url,format}=asset,generationAtRender=generation;
+  const downloadProgress=(received,total)=>{if(generationAtRender===generation&&!UI.identityChanged)state.textContent=tr('Downloading: ','正在下载：')+Math.floor(received*100/total)+'% ('+received.toLocaleString()+' / '+total.toLocaleString()+' bytes)';};
   const installed=versionFor(kind),detail=h('p',{class:'help'},version+' · '+size.toLocaleString()+' bytes'+(installed?' · '+tr('installed ','当前 ')+installed:''));
   const hash=h('p',{class:'help',style:'overflow-wrap:anywhere'},'SHA256: '+sha256);
   const ext=({esp32:format==='signed'?'.signed':'.bin',mcu:'.bin',sense:'.pack',font:'.iotfnt',firmware:'.bin'}[kind]||'.bin');
@@ -1436,11 +1451,11 @@ function customUpdatePanel(){
    if(busy||generationAtRender!==generation||UI.identityChanged)return;
    busy=true;check.disabled=true;download.disabled=true;
    try{
-    const bytes=await g3Read(url,size);
+    const bytes=await g3Read(url,size,downloadProgress);
     if(bytes.length!==size||await g3Sha256(bytes)!==sha256)throw Error(tr('Asset size or SHA256 mismatch','资源大小或 SHA256 校验失败'));
     if(generationAtRender!==generation||UI.identityChanged)return;
-    saveDownload(bytes,filename);
-   }finally{busy=false;check.disabled=false;download.disabled=false;}
+    saveDownload(bytes,filename);state.textContent=tr('Download verified.','下载校验完成。');
+   }catch(error){if(generationAtRender===generation)state.textContent=error.message;throw error;}finally{busy=false;check.disabled=false;download.disabled=false;}
   });
   const controls=h('div',{class:'row'},download);
   if(kind==='esp32'&&format==='signed'&&installed!==version){
@@ -1451,7 +1466,7 @@ function customUpdatePanel(){
     if(busy||generationAtRender!==generation||UI.identityChanged||versionFor(kind)===version)return;
     busy=true;check.disabled=true;download.disabled=true;
     try{
-     const bytes=await g3Read(url,size);
+     const bytes=await g3Read(url,size,downloadProgress);
      if(bytes.length!==size||await g3Sha256(bytes)!==sha256)throw Error(tr('Asset size or SHA256 mismatch','资源大小或 SHA256 校验失败'));
      if(generationAtRender!==generation||UI.identityChanged||versionFor(kind)===version)return;
      const r=await deviceFetch('/api/v1/ota/upload',{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:bytes});
@@ -1468,7 +1483,7 @@ function customUpdatePanel(){
     const guard=()=>generationAtRender===generation&&!UI.identityChanged&&versionFor(kind)!==version;
     try{
      await installFirmware(async()=>{
-      const bytes=await g3VerifiedAsset(asset);
+      const bytes=await g3VerifiedAsset(asset,downloadProgress);
       if(!guard())throw Error(t('screen.changed'));
       return {bytes,sha256};
      },{title:tr('Install MCU','安装 MCU'),
