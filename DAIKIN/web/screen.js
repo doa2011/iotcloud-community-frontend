@@ -918,6 +918,7 @@ function renderWeatherPerf(data,syncControls=!weatherPerfDirty){
  weatherPerfSave.disabled=weatherPerfBusy||!supported;
  const state=d.state||'idle';
  weatherPerfState.textContent=!supported?t('screen.weather_perf_unsupported'):
+  weatherPerfDirty&&!weatherPerfBusy?t('screen.unsaved'):
   state==='complete'&&d.available&&d.applied===true?t('screen.weather_perf_status',{state:t('screen.weather_perf_complete'),interval:d.effective_interval_ms||d.interval_ms,fps:((d.actual_fps_x10||0)/10).toFixed(1),particles:d.active_particles||0,draws:d.draw_calls||0,max:d.draw_max_us||0}):
   t('screen.weather_perf_'+(state==='pending'?'pending':state==='timeout'?'timeout':state==='mcu_rejected'?'mcu_rejected':state==='queued'?'queued':(state==='syncing'||state==='complete')?'syncing':'idle'));
 }
