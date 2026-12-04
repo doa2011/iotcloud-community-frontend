@@ -906,9 +906,9 @@ const weatherPerfMode=select([[0,'screen.weather_perf_auto'],[1,'screen.weather_
  weatherPerfInterval=input(50,'range',{id:'screenWeatherPerfInterval',min:33,max:100,step:1}),
  weatherPerfIntervalValue=h('output',{id:'screenWeatherPerfIntervalValue'},'50 ms'),
  weatherPerfState=h('p',{class:'help',id:'screenWeatherPerfState',role:'status'});
-let weatherPerfData=null,weatherPerfBusy=false;
-function renderWeatherPerf(data){
- const refreshValues=!!data;if(data)weatherPerfData=data;
+let weatherPerfData=null,weatherPerfBusy=false,weatherPerfDirty=false,weatherPerfLoadPromise=null;
+function renderWeatherPerf(data,syncControls=!weatherPerfDirty){
+ const refreshValues=!!data&&syncControls;if(data)weatherPerfData=data;
  const d=weatherPerfData||{supported:false,state:'unsupported',mode:0,complexity:1,interval_ms:50};
  if(refreshValues){weatherPerfMode.value=String(d.mode??0);weatherPerfComplexity.value=String(d.complexity??1);weatherPerfInterval.value=String(d.interval_ms??50);}
  weatherPerfIntervalValue.textContent=weatherPerfInterval.value+' ms';
@@ -918,10 +918,15 @@ function renderWeatherPerf(data){
  weatherPerfSave.disabled=weatherPerfBusy||!supported;
  const state=d.state||'idle';
  weatherPerfState.textContent=!supported?t('screen.weather_perf_unsupported'):
-  state==='complete'&&d.available?t('screen.weather_perf_status',{state:t('screen.weather_perf_complete'),interval:d.effective_interval_ms||d.interval_ms,fps:((d.actual_fps_x10||0)/10).toFixed(1),particles:d.active_particles||0,draws:d.draw_calls||0,max:d.draw_max_us||0}):
-  t('screen.weather_perf_'+(state==='pending'?'pending':state==='timeout'?'timeout':state==='mcu_rejected'?'mcu_rejected':state==='queued'?'queued':state==='syncing'?'syncing':'idle'));
+  state==='complete'&&d.available&&d.applied===true?t('screen.weather_perf_status',{state:t('screen.weather_perf_complete'),interval:d.effective_interval_ms||d.interval_ms,fps:((d.actual_fps_x10||0)/10).toFixed(1),particles:d.active_particles||0,draws:d.draw_calls||0,max:d.draw_max_us||0}):
+  t('screen.weather_perf_'+(state==='pending'?'pending':state==='timeout'?'timeout':state==='mcu_rejected'?'mcu_rejected':state==='queued'?'queued':(state==='syncing'||state==='complete')?'syncing':'idle'));
 }
-async function loadWeatherPerformance(){const d=await command('screen.weather.performance.get');renderWeatherPerf(d);return d;}
+async function loadWeatherPerformance(){
+ if(weatherPerfBusy)return weatherPerfData;
+ if(weatherPerfLoadPromise)return weatherPerfLoadPromise;
+ weatherPerfLoadPromise=(async()=>{const d=await command('screen.weather.performance.get');renderWeatherPerf(d,!weatherPerfDirty);return d;})();
+ try{return await weatherPerfLoadPromise;}finally{weatherPerfLoadPromise=null;}
+}
 async function saveWeatherPerformance(){
  if(weatherPerfBusy)return;
  const params={mode:Number(weatherPerfMode.value),complexity:Number(weatherPerfComplexity.value),interval_ms:Number(weatherPerfInterval.value)};
@@ -929,18 +934,22 @@ async function saveWeatherPerformance(){
  weatherPerfBusy=true;renderWeatherPerf();weatherPerfState.textContent=t('screen.weather_perf_pending');
  try{
   await command('screen.weather.performance.set',params);
-  const deadline=Date.now()+6500;
+  const deadline=Date.now()+8000;
   while(Date.now()<deadline){
-   const d=await command('screen.weather.performance.get');renderWeatherPerf(d);
-   if(d.available&&d.state==='complete'&&d.mode===params.mode&&d.complexity===params.complexity&&d.interval_ms===params.interval_ms)return;
-   if(d.state==='mcu_rejected'||d.state==='timeout')throw Error(t('screen.weather_perf_'+d.state));
+   const d=await command('screen.weather.performance.get');renderWeatherPerf(d,false);
+   if(d.available&&d.applied===true&&d.state==='complete'&&d.mode===params.mode&&d.complexity===params.complexity&&d.interval_ms===params.interval_ms){
+    weatherPerfDirty=false;renderWeatherPerf(d,true);return;
+   }
+   if(d.state==='mcu_rejected')throw Error(t('screen.weather_perf_'+d.state));
    await new Promise(resolve=>setTimeout(resolve,250));
   }
   throw Error(t('screen.weather_perf_timeout'));
  }finally{weatherPerfBusy=false;renderWeatherPerf();}
 }
-weatherPerfMode.addEventListener('change',()=>{weatherPerfInterval.disabled=weatherPerfBusy||!weatherPerfData?.supported||Number(weatherPerfMode.value)===0;});
-weatherPerfInterval.addEventListener('input',()=>{weatherPerfIntervalValue.textContent=weatherPerfInterval.value+' ms';});
+weatherPerfMode.addEventListener('change',()=>{weatherPerfDirty=true;weatherPerfInterval.disabled=weatherPerfBusy||!weatherPerfData?.supported||Number(weatherPerfMode.value)===0;});
+weatherPerfComplexity.addEventListener('change',()=>{weatherPerfDirty=true;});
+weatherPerfInterval.addEventListener('input',()=>{weatherPerfDirty=true;weatherPerfIntervalValue.textContent=weatherPerfInterval.value+' ms';});
+weatherPerfMode.id='screenWeatherPerfMode';weatherPerfComplexity.id='screenWeatherPerfComplexity';
 const weatherPerfSave=button('screen.weather_perf_save',saveWeatherPerformance,{id:'screenWeatherPerfSave',disabled:true});
 const weatherPerfSection=section('screen.weather_performance',h('p',{class:'help',i18n:'screen.weather_perf_help'}),fieldRow('screen.weather_perf_mode',weatherPerfMode),fieldRow('screen.weather_perf_complexity',weatherPerfComplexity),fieldRow('screen.weather_perf_interval',h('div',{class:'stack'},weatherPerfInterval,weatherPerfIntervalValue)),weatherPerfSave,weatherPerfState);
 weatherPerfSection.open=true;I18N.onChange(()=>renderWeatherPerf());
