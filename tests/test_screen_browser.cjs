@@ -3,7 +3,7 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
 const html=cp.execFileSync('python3',['common/web/page.py','DAIKIN/web/index.html','--minify']);
 const codec=import('../frontend/src/wireCodec.js');
 const initial=cp.execFileSync(process.env.SCREEN_SCENE_CODEC,['default']);
-let scene=Buffer.from(initial),upload,meta,writes=[],weatherConfig,display,brightnessRequest,brightnessPending,policy,moduleState,media,streamConfig,linkConfig,mediaUpload,mediaMeta,albumSettings,albumMode,sense,sensePending;
+let scene=Buffer.from(initial),upload,meta,writes=[],weatherConfig,weatherPerformance,weatherPerfPending,display,brightnessRequest,brightnessPending,policy,moduleState,media,streamConfig,linkConfig,mediaUpload,mediaMeta,albumSettings,albumMode,sense,sensePending;
 const brightness=()=>({supported:true,available:true,requested_percent:display.luminance,ceiling_percent:10,applied_percent:Math.min(10,display.luminance),asleep:false,age_ms:0});
 function crc(data){let c=0xffffffff;for(const b of data){c^=b;for(let i=0;i<8;i++)c=(c>>>1)^((c&1)?0xedb88320:0);}return (c^0xffffffff)>>>0;}
 function senseSnapshot(){return {supported:true,available:true,session:88,request:sense.request,state:sense.state,code:sense.code,resource_state:sense.resource_state,active:sense.active,received:sense.received,total:sense.total,crc:sense.crc,scanned:sense.scanned};}
@@ -23,7 +23,7 @@ function sensePackFixture(){
  pack.writeUInt32LE(36,24);pack.writeUInt32LE(raw.length,28);pack.writeUInt32LE(crc(raw),32);raw.copy(pack,36);return pack;
 }
 const status=()=>({model:'daikin',hardware_model:'BRY88BBA15G',device_id:'aabbccddeeff',name:'Room air',version:'dev-dirty',wifi_connected:true,sensors:{co2:{valid:true,value:641,age_ms:0}},screen:{extension_supported:true,capabilities:1533|8192|4194304|8388608|16777216|33554432|67108864|268435456|1073741824,module:moduleState,settings:{display},settings_request:brightnessRequest,brightness:brightness(),layout_revision:scene.readUInt32LE(4),mcu_layout_revision:scene.readUInt32LE(4),storage:'owned',ota:{state:'empty',installable:false,gate:'bootloader_unverified'}}});
-const actions=['status.get','config.get','capabilities.get','binding.status.get','screen.settings.get','screen.settings.set','screen.display.get','screen.display.set','screen.layout.get','screen.layout.begin','screen.layout.chunk','screen.layout.commit','screen.reminders.get','screen.reminders.set','screen.reminders.configure','screen.reminders.push','screen.weather.get','screen.weather.set','screen.module.get','screen.module.set','screen.album.mode.get','screen.album.mode.policy','screen.sense.get','screen.sense.receipt.get','screen.sense.begin','screen.sense.chunk','screen.sense.commit',...['link.get','link.set','media.begin','media.chunk','media.commit','media.cancel','media.get','push.send','push.update','push.get','push.dismiss','push.select','stream.get','stream.set','stream.start','stream.stop'].map(a=>'screen.'+a)];
+const actions=['status.get','config.get','capabilities.get','binding.status.get','screen.settings.get','screen.settings.set','screen.display.get','screen.display.set','screen.layout.get','screen.layout.begin','screen.layout.chunk','screen.layout.commit','screen.reminders.get','screen.reminders.set','screen.reminders.configure','screen.reminders.push','screen.weather.get','screen.weather.set','screen.weather.performance.get','screen.weather.performance.set','screen.module.get','screen.module.set','screen.album.mode.get','screen.album.mode.policy','screen.sense.get','screen.sense.receipt.get','screen.sense.begin','screen.sense.chunk','screen.sense.commit',...['link.get','link.set','media.begin','media.chunk','media.commit','media.cancel','media.get','push.send','push.update','push.get','push.dismiss','push.select','stream.get','stream.set','stream.start','stream.stop'].map(a=>'screen.'+a)];
 const server=http.createServer(async(req,res)=>{
  try{
  const {encodeWire,decodeWire}=await codec,reply=(code,data={},n=200)=>res.writeHead(n,{'Content-Type':'application/msgpack'}).end(encodeWire({code,data}));
@@ -47,7 +47,7 @@ const server=http.createServer(async(req,res)=>{
  else if(action==='screen.layout.chunk')Buffer.from(params.bytes,'base64').copy(upload,params.offset);
  else if(action==='screen.layout.commit'){assert.equal(crc(upload),meta.crc);scene=upload;data={revision:meta.revision};}
  else if(action==='screen.media.get'||action==='screen.push.get')data=media;
-  else if(action==='screen.album.mode.get')data={...media,dedicated_album_supported:true,album_settings:albumSettings,album_mode:albumMode,album_settings_applied:true};
+  else if(action==='screen.album.mode.get')data={...media,dedicated_album_supported:true,album_transition_supported:true,album_settings:albumSettings,album_mode:albumMode,album_settings_applied:true};
   else if(action==='screen.album.mode.policy'){
    const sequence=media.request.sequence+1;data={request:sequence,id:0,state:'pending'};
    albumSettings={...params};albumMode={...albumMode,...params};
@@ -75,6 +75,14 @@ const server=http.createServer(async(req,res)=>{
  else if(action==='screen.module.set'){moduleState={...moduleState,state:'complete',request:moduleState.request+1,set_high:params.set_high,remaining_ms:params.duration_ms};data={request:moduleState.request,state:'pending'};}
  else if(action==='screen.weather.get')data={config:weatherConfig};
  else if(action==='screen.weather.set')weatherConfig={...weatherConfig,...params,key_set:params.provider!=='openmeteo'};
+ else if(action==='screen.weather.performance.get'){
+  if(weatherPerfPending){if(weatherPerfPending.wait--<=0){weatherPerformance={...weatherPerformance,...weatherPerfPending.params,available:true,applied:true,state:'complete',effective_interval_ms:weatherPerfPending.params.mode===0?50:weatherPerfPending.params.interval_ms};weatherPerfPending=null;}}
+  data={...weatherPerformance};
+ }
+ else if(action==='screen.weather.performance.set'){
+  weatherPerformance={...weatherPerformance,...params,available:true,applied:false,state:'syncing'};
+  weatherPerfPending={params:{...params},wait:1};data={...weatherPerformance};
+ }
  else if(action==='screen.sense.get')data=senseStart('query');
  else if(action==='screen.sense.receipt.get')data=senseAck();
  else if(action==='screen.sense.begin')data=senseStart('begin',params);
@@ -86,7 +94,7 @@ const server=http.createServer(async(req,res)=>{
 (async()=>{
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const browser=await chromium.launch({headless:true});
  try{for(const width of [390,1280])for(const lang of ['en','zh-CN']){
-  scene=Buffer.from(initial);writes=[];sense={request:0,state:'idle',code:0,resource_state:0,active:false,received:0,total:0,crc:0,scanned:0,expectedCrc:0};sensePending=null;albumSettings={priority:'high',brightness:30,external_minutes:0,battery_minutes:5,exit_single:false,exit_double:true,exit_manual:true};albumMode={...albumSettings,session:123,image_id:0,view:0,active:false,page:7,applied_brightness:0};media={request:{sequence:0,id:0,state:'idle'},messages:[],queue:[],update_supported:true,policy_supported:true,queue_capacity:16,image_capacity:4,stack_capacity:4,queued:0,view_index:0,dedicated_album_supported:true,album_settings:albumSettings,album_mode:albumMode,album_settings_applied:true};streamConfig={url:'http://camera/mjpeg',username:'viewer',password_set:true,width:320,height:240,fps:1,verify_tls:true,enabled:false,state:'paused'};linkConfig={mode:'fixed',rate:115200,max_rate:921600,actual_rate:115200,state:'ready',crc_errors:0,fallbacks:0};moduleState={supported:true,available:true,initialized:true,set_high:true,remaining_ms:0,valid_frames:50,request:0,state:'idle'};policy={supported:true,revision:1,applied_revision:1,ceiling:40,external_minutes:2,battery_minutes:1,idle_brightness:0,idle_page:255,plans:[],page_policy_supported:true,home_page_id:0,page_overrides:[]};display={luminance:60,data_type:1,power_screen_time:2,battery_screen_time:1};brightnessRequest={token:'',code:-1,state:'idle'};brightnessPending=null;weatherConfig={enabled:true,provider:'openweather',key_set:true,latitude:31.2,longitude:121.4,label:'Shanghai',interval:900};const errors=[],page=await browser.newPage({viewport:{width,height:900}});page.on('pageerror',e=>errors.push(e.message));
+  scene=Buffer.from(initial);writes=[];sense={request:0,state:'idle',code:0,resource_state:0,active:false,received:0,total:0,crc:0,scanned:0,expectedCrc:0};sensePending=null;albumSettings={priority:'high',brightness:30,external_minutes:0,battery_minutes:5,exit_single:false,exit_double:true,exit_manual:true,transition:'fade',duration_ms:300};albumMode={...albumSettings,session:123,image_id:0,view:0,active:false,page:7,applied_brightness:0};media={request:{sequence:0,id:0,state:'idle'},messages:[],queue:[],update_supported:true,policy_supported:true,queue_capacity:16,image_capacity:4,stack_capacity:4,queued:0,view_index:0,dedicated_album_supported:true,album_transition_supported:true,album_settings:albumSettings,album_mode:albumMode,album_settings_applied:true};streamConfig={url:'http://camera/mjpeg',username:'viewer',password_set:true,width:320,height:240,fps:1,verify_tls:true,enabled:false,state:'paused'};linkConfig={mode:'fixed',rate:115200,max_rate:921600,actual_rate:115200,state:'ready',crc_errors:0,fallbacks:0};moduleState={supported:true,available:true,initialized:true,set_high:true,remaining_ms:0,valid_frames:50,request:0,state:'idle'};policy={supported:true,revision:1,applied_revision:1,ceiling:40,external_minutes:2,battery_minutes:1,idle_brightness:0,idle_page:255,plans:[],page_policy_supported:true,home_page_id:0,page_overrides:[]};display={luminance:60,data_type:1,power_screen_time:2,battery_screen_time:1};brightnessRequest={token:'',code:-1,state:'idle'};brightnessPending=null;weatherConfig={enabled:true,provider:'openweather',key_set:true,latitude:31.2,longitude:121.4,label:'Shanghai',interval:900};weatherPerformance={supported:true,available:true,applied:true,state:'complete',mode:0,complexity:1,interval_ms:50,effective_interval_ms:50,actual_fps_x10:200,active_particles:20,draw_calls:10,draw_max_us:500};weatherPerfPending=null;const errors=[],page=await browser.newPage({viewport:{width,height:900}});page.on('pageerror',e=>errors.push(e.message));
   await page.goto('http://127.0.0.1:'+server.address().port+'/#settings/screen');await page.waitForFunction(()=>document.querySelector('#screenEditor')?.hidden===false,null,{timeout:10000}).catch(async e=>{console.error({errors,writes,debug:await page.evaluate(()=>({text:document.body.textContent.slice(-1800),state:UI.state,caps:UI.caps}))});throw e;});
   await page.evaluate(lang=>{I18N.set(lang);document.querySelectorAll('#screenEditor details').forEach(d=>d.open=true);},lang);
 
@@ -126,9 +134,12 @@ const server=http.createServer(async(req,res)=>{
   assert.equal(await page.locator('#screenAlbumExitSingle').isChecked(),false);assert.equal(await page.locator('#screenAlbumExitDouble').isChecked(),true);assert.equal(await page.locator('#screenAlbumExitManual').isChecked(),true);
   await page.locator('#screenAlbumBrightness').evaluate(el=>{el.value='31';el.dispatchEvent(new Event('input',{bubbles:true}));el.value='30';el.dispatchEvent(new Event('input',{bubbles:true}));});
   await page.locator('#screenAlbumBatteryMinutes').fill('6');await page.locator('#screenAlbumBatteryMinutes').dispatchEvent('change');await page.locator('#screenAlbumBatteryMinutes').fill('5');await page.locator('#screenAlbumBatteryMinutes').dispatchEvent('change');
+  assert.equal(await page.locator('#screenAlbumTransition option').count(),12);
+  await page.locator('#screenAlbumTransition').selectOption('checkerboard');
+  await page.locator('#screenAlbumDuration').evaluate(el=>{el.value='650';el.dispatchEvent(new Event('input',{bubbles:true}));});
   assert.equal(await page.locator('#screenAlbumSave').isDisabled(),false);await page.locator('#screenAlbumSave').click();await page.waitForFunction(()=>document.querySelector('#screenAlbumState').textContent.match(/confirmed by MCU|MCU 回读确认/));
-  assert.deepEqual(writes.filter(w=>w.action==='screen.album.mode.policy').at(-1).params,{priority:'high',brightness:30,external_minutes:0,battery_minutes:5,exit_single:false,exit_double:true,exit_manual:true});
-  assert.deepEqual(albumSettings,{priority:'high',brightness:30,external_minutes:0,battery_minutes:5,exit_single:false,exit_double:true,exit_manual:true});
+  assert.deepEqual(writes.filter(w=>w.action==='screen.album.mode.policy').at(-1).params,{priority:'high',brightness:30,external_minutes:0,battery_minutes:5,exit_single:false,exit_double:true,exit_manual:true,transition:'checkerboard',duration_ms:650});
+  assert.deepEqual(albumSettings,{priority:'high',brightness:30,external_minutes:0,battery_minutes:5,exit_single:false,exit_double:true,exit_manual:true,transition:'checkerboard',duration_ms:650});
   const albumOut=process.env.SCREEN_BROWSER_ARTIFACTS||'build';fs.mkdirSync(albumOut,{recursive:true});await page.locator('#screenAlbumSettings').screenshot({path:path.join(albumOut,`album-settings-${width}-${lang}.png`)});
   await page.locator('#screenTab_display').click();await page.locator('#screenBrightnessLoad').click();await page.waitForFunction(()=>document.querySelector('#screenBrightness').value==='60'&&!document.querySelector('#screenBrightness').disabled);
   assert.match(await page.locator('#screenBrightnessReadback').textContent(),/10%/);assert.match(await page.locator('#screenBrightnessLimit').textContent(),/10%/);
@@ -205,6 +216,18 @@ const server=http.createServer(async(req,res)=>{
   await page.locator('#screenWeatherProvider').selectOption('openmeteo');assert.equal(await page.locator('#screenWeatherKey').isVisible(),false);assert.equal(await page.locator('#screenWeatherHost').isVisible(),false);
   await page.locator('#screenWeatherVerifyTls').uncheck();await page.locator('#screenWeatherLat').fill('23.1291');await page.locator('#screenWeatherLon').fill('113.2644');await page.locator('#screenWeatherPlace').fill('Guangzhou, Guangdong');
   await page.locator('#screenTab_services').click();await page.locator('#screenWeather [data-i18n="common.save"]').click();await page.waitForTimeout(150);const free=writes.find(w=>w.action==='screen.weather.set'&&w.params.provider==='openmeteo').params;assert.equal('key' in free,false);assert.equal('host' in free,false);assert.equal(free.clear_key,true);assert.equal(free.latitude,23.1291);assert.equal(free.verify_tls,false);assert.equal(await page.locator('#screenWeatherVerifyTls').isChecked(),false);
+   // Unsaved performance edits must survive the periodic telemetry refresh.
+   await page.locator('#screenWeatherPerfMode').selectOption('1');
+   await page.locator('#screenWeatherPerfComplexity').selectOption('2');
+   await page.locator('#screenWeatherPerfInterval').evaluate(el=>{el.value='66';el.dispatchEvent(new Event('input',{bubbles:true}));});
+   await page.waitForTimeout(3400);
+   assert.equal(await page.locator('#screenWeatherPerfMode').inputValue(),'1');
+   assert.equal(await page.locator('#screenWeatherPerfComplexity').inputValue(),'2');
+   assert.equal(await page.locator('#screenWeatherPerfInterval').inputValue(),'66');
+   await page.locator('#screenWeatherPerfSave').click();
+   await page.waitForFunction(()=>!document.querySelector('#screenWeatherPerfSave').disabled);
+   assert.deepEqual(writes.filter(w=>w.action==='screen.weather.performance.set').at(-1).params,{mode:1,complexity:2,interval_ms:66});
+   assert.equal(weatherPerformance.mode,1);assert.equal(weatherPerformance.complexity,2);assert.equal(weatherPerformance.interval_ms,66);assert.equal(weatherPerformance.applied,true);
   await page.locator('#screenReminderKind').selectOption('2');await page.locator('#screenReminderTitle').fill('通风提醒');await page.locator('#screenReminderText').fill('开窗 15 分钟');await page.locator('#screenReminders [data-i18n="common.save"]').click();await page.waitForTimeout(150);assert.equal(writes.find(w=>w.action==='screen.reminders.set').params.days,31);
   // Exercise actual browser-side JPEG compression, chunk upload and receipts.
   await page.locator('#screenPushTitle').fill('相机推送');await page.locator('#screenPushText').fill('门口有人\n请查看');
