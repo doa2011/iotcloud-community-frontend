@@ -906,7 +906,7 @@ const weatherPerfMode=select([[0,'screen.weather_perf_auto'],[1,'screen.weather_
  weatherPerfInterval=input(50,'range',{id:'screenWeatherPerfInterval',min:33,max:100,step:1}),
  weatherPerfIntervalValue=h('output',{id:'screenWeatherPerfIntervalValue'},'50 ms'),
  weatherPerfState=h('p',{class:'help',id:'screenWeatherPerfState',role:'status'});
-let weatherPerfData=null,weatherPerfBusy=false,weatherPerfDirty=false,weatherPerfLoadPromise=null;
+let weatherPerfData=null,weatherPerfBusy=false,weatherPerfDirty=false,weatherPerfLoadPromise=null,weatherPerfGeneration=0;
 function renderWeatherPerf(data,syncControls=!weatherPerfDirty){
  const refreshValues=!!data&&syncControls;if(data)weatherPerfData=data;
  const d=weatherPerfData||{supported:false,state:'unsupported',mode:0,complexity:1,interval_ms:50};
@@ -925,13 +925,15 @@ function renderWeatherPerf(data,syncControls=!weatherPerfDirty){
 async function loadWeatherPerformance(){
  if(weatherPerfBusy)return weatherPerfData;
  if(weatherPerfLoadPromise)return weatherPerfLoadPromise;
- weatherPerfLoadPromise=(async()=>{const d=await command('screen.weather.performance.get');renderWeatherPerf(d,!weatherPerfDirty);return d;})();
+ const generation=weatherPerfGeneration;
+ weatherPerfLoadPromise=(async()=>{const d=await command('screen.weather.performance.get');if(generation===weatherPerfGeneration)renderWeatherPerf(d,!weatherPerfDirty);return d;})();
  try{return await weatherPerfLoadPromise;}finally{weatherPerfLoadPromise=null;}
 }
 async function saveWeatherPerformance(){
  if(weatherPerfBusy)return;
  const params={mode:Number(weatherPerfMode.value),complexity:Number(weatherPerfComplexity.value),interval_ms:Number(weatherPerfInterval.value)};
  if(!Number.isInteger(params.mode)||params.mode<0||params.mode>1||!Number.isInteger(params.complexity)||params.complexity<0||params.complexity>2||!Number.isInteger(params.interval_ms)||params.interval_ms<33||params.interval_ms>100)throw Error(t('screen.invalid'));
+ weatherPerfGeneration++; // Ignore any telemetry read that began before this save.
  weatherPerfBusy=true;renderWeatherPerf();weatherPerfState.textContent=t('screen.weather_perf_pending');
  try{
   await command('screen.weather.performance.set',params);
