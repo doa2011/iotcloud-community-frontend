@@ -189,7 +189,7 @@ jobs:
             build/frontend.lock.json
             build/SHA256SUMS
   release:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/g3-album-transitions-20261204')
     needs: frontend
     permissions:
       contents: write
@@ -211,5 +211,7 @@ jobs:
             cmp release/frontend.tar.gz existing/frontend.tar.gz
             cmp release/frontend.lock.json existing/frontend.lock.json
           else
-            gh release create "$tag" --target "$FRONTEND_COMMIT" --title "Frontend $FRONTEND_COMMIT" --notes "Pinned frontend build for $FRONTEND_COMMIT. Verify SHA256SUMS before consuming." release/*
+            flags=()
+            if [ "$GITHUB_REF" != "refs/heads/main" ]; then flags+=(--prerelease --latest=false); fi
+            gh release create "$tag" "${flags[@]}" --target "$FRONTEND_COMMIT" --title "Frontend $FRONTEND_COMMIT" --notes "Pinned frontend build for $FRONTEND_COMMIT. Verify SHA256SUMS before consuming." release/*
           fi

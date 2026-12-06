@@ -906,11 +906,17 @@ const weatherPerfMode=select([[0,'screen.weather_perf_auto'],[1,'screen.weather_
  weatherPerfInterval=input(50,'range',{id:'screenWeatherPerfInterval',min:33,max:100,step:1}),
  weatherPerfIntervalValue=h('output',{id:'screenWeatherPerfIntervalValue'},'50 ms'),
  weatherPerfState=h('p',{class:'help',id:'screenWeatherPerfState',role:'status'});
+const playSeconds=input(15,'number',{id:'sensePlaySeconds',min:1,max:255,step:1}),
+ quietMinutes=input(5,'number',{id:'senseQuietMinutes',min:0,max:255,step:1}),
+ cycleHelp=h('p',{class:'help'});
+for(const control of [playSeconds,quietMinutes])control.addEventListener('input',()=>{weatherPerfDirty=true;});
 let weatherPerfData=null,weatherPerfBusy=false,weatherPerfDirty=false,weatherPerfLoadPromise=null,weatherPerfGeneration=0;
 function renderWeatherPerf(data,syncControls=!weatherPerfDirty){
  const refreshValues=!!data&&syncControls;if(data)weatherPerfData=data;
  const d=weatherPerfData||{supported:false,state:'unsupported',mode:0,complexity:1,interval_ms:50};
- if(refreshValues){weatherPerfMode.value=String(d.mode??0);weatherPerfComplexity.value=String(d.complexity??1);weatherPerfInterval.value=String(d.interval_ms??50);}
+ playSeconds.disabled=quietMinutes.disabled=weatherPerfBusy||!d.cycle_supported;
+ cycleHelp.textContent=t(d.cycle_supported?'screen.cycle_help':'screen.cycle_update');
+ if(refreshValues){playSeconds.value=String(d.play_seconds??15);quietMinutes.value=String(d.quiet_minutes??5);weatherPerfMode.value=String(d.mode??0);weatherPerfComplexity.value=String(d.complexity??1);weatherPerfInterval.value=String(d.interval_ms??50);}
  weatherPerfIntervalValue.textContent=weatherPerfInterval.value+' ms';
  const supported=!!d.supported;
  weatherPerfMode.disabled=weatherPerfComplexity.disabled=weatherPerfBusy||!supported;
@@ -933,6 +939,10 @@ async function saveWeatherPerformance(){
  if(weatherPerfBusy)return;
  const params={mode:Number(weatherPerfMode.value),complexity:Number(weatherPerfComplexity.value),interval_ms:Number(weatherPerfInterval.value)};
  if(!Number.isInteger(params.mode)||params.mode<0||params.mode>1||!Number.isInteger(params.complexity)||params.complexity<0||params.complexity>2||!Number.isInteger(params.interval_ms)||params.interval_ms<33||params.interval_ms>100)throw Error(t('screen.invalid'));
+ if(weatherPerfData?.cycle_supported){
+  params.play_seconds=Number(playSeconds.value);params.quiet_minutes=Number(quietMinutes.value);
+  if(!quietMinutes.value||!Number.isInteger(params.play_seconds)||params.play_seconds<1||params.play_seconds>255||!Number.isInteger(params.quiet_minutes)||params.quiet_minutes<0||params.quiet_minutes>255)throw Error(t('screen.invalid'));
+ }
  weatherPerfGeneration++; // Ignore any telemetry read that began before this save.
  weatherPerfBusy=true;renderWeatherPerf();weatherPerfState.textContent=t('screen.weather_perf_pending');
  try{
@@ -940,7 +950,7 @@ async function saveWeatherPerformance(){
   const deadline=Date.now()+8000;
   while(Date.now()<deadline){
    const d=await command('screen.weather.performance.get');renderWeatherPerf(d,false);
-   if(d.available&&d.applied===true&&d.state==='complete'&&d.mode===params.mode&&d.complexity===params.complexity&&d.interval_ms===params.interval_ms){
+   if(d.available&&d.applied===true&&d.state==='complete'&&d.mode===params.mode&&d.complexity===params.complexity&&d.interval_ms===params.interval_ms&&(!params.play_seconds||(d.cycle_supported&&d.play_seconds===params.play_seconds&&d.quiet_minutes===params.quiet_minutes))){
     weatherPerfDirty=false;renderWeatherPerf(d,true);return;
    }
    if(d.state==='mcu_rejected')throw Error(t('screen.weather_perf_'+d.state));
@@ -954,7 +964,7 @@ weatherPerfComplexity.addEventListener('change',()=>{weatherPerfDirty=true;});
 weatherPerfInterval.addEventListener('input',()=>{weatherPerfDirty=true;weatherPerfIntervalValue.textContent=weatherPerfInterval.value+' ms';});
 weatherPerfMode.id='screenWeatherPerfMode';weatherPerfComplexity.id='screenWeatherPerfComplexity';
 const weatherPerfSave=button('screen.weather_perf_save',saveWeatherPerformance,{id:'screenWeatherPerfSave',disabled:true});
-const weatherPerfSection=section('screen.weather_performance',h('p',{class:'help',i18n:'screen.weather_perf_help'}),fieldRow('screen.weather_perf_mode',weatherPerfMode),fieldRow('screen.weather_perf_complexity',weatherPerfComplexity),fieldRow('screen.weather_perf_interval',h('div',{class:'stack'},weatherPerfInterval,weatherPerfIntervalValue)),weatherPerfSave,weatherPerfState);
+const weatherPerfSection=section('screen.weather_performance',h('p',{class:'help',i18n:'screen.weather_perf_help'}),fieldRow('screen.weather_perf_mode',weatherPerfMode),fieldRow('screen.weather_perf_complexity',weatherPerfComplexity),fieldRow('screen.weather_perf_interval',h('div',{class:'stack'},weatherPerfInterval,weatherPerfIntervalValue)),fieldRow('screen.cycle_play',playSeconds),fieldRow('screen.cycle_quiet',quietMinutes),cycleHelp,weatherPerfSave,weatherPerfState);
 weatherPerfSection.open=true;I18N.onChange(()=>renderWeatherPerf());
 window.setInterval(()=>{if(!weatherPerfBusy&&document.visibilityState!=='hidden')loadWeatherPerformance().catch(()=>{});},3000);
 const weather=section('screen.weather',button('screen.load',loadWeather),fieldRow('screen.enabled',weatherEnabled),fieldRow('screen.provider',provider),hostRow,keyRow,clearKeyRow,fieldRow('screen.latitude',lat),fieldRow('screen.longitude',lon),fieldRow('screen.location',place),fieldRow('screen.interval',interval),fieldRow('screen.verify_tls',verifyTls),h('div',{class:'row'},button('common.save',async()=>{const free=provider.value==='openmeteo',c={enabled:weatherEnabled.checked,provider:provider.value,latitude:Number(lat.value),longitude:Number(lon.value),label:place.value,interval:Number(interval.value),verify_tls:verifyTls.checked,clear_key:free||clearKey.checked};if(provider.value==='qweather')c.host=host.value;if(!free&&key.value)c.key=key.value;await command('screen.weather.set',c);await loadWeather();}),button('screen.refresh',async()=>{await command('screen.weather.refresh');await loadWeather();})),weatherState,weatherPerfSection,previewPanel,h('p',{class:'help'},h('a',{href:'https://open-meteo.com/',target:'_blank',rel:'noopener'},'Open-Meteo · CC BY 4.0'),' · ',h('a',{href:'https://www.qweather.com/',target:'_blank',rel:'noopener'},'QWeather'),' · ',h('a',{href:'https://www.seniverse.com/',target:'_blank',rel:'noopener'},'Seniverse'),' · ',h('a',{href:'https://openweathermap.org/',target:'_blank',rel:'noopener'},'OpenWeather')));
@@ -1251,17 +1261,26 @@ const albumPriority=select([['high','screen.album_priority_high'],['low','screen
 const albumBrightness=input(30,'range',{id:'screenAlbumBrightness',min:1,max:100,step:1}),albumBrightnessValue=h('output',{id:'screenAlbumBrightnessValue'},'30%');
 const albumExternal=input(0,'number',{id:'screenAlbumExternalMinutes',min:0,max:1440,step:1}),albumBattery=input(5,'number',{id:'screenAlbumBatteryMinutes',min:0,max:1440,step:1});
 const albumExitSingle=input('','checkbox',{id:'screenAlbumExitSingle',checked:false}),albumExitDouble=input('','checkbox',{id:'screenAlbumExitDouble',checked:true}),albumExitManual=input('','checkbox',{id:'screenAlbumExitManual',checked:true});
+const albumTransition=select([
+ ['none','screen.album_transition_none'],['fade','screen.album_transition_fade'],
+ ['slide_left','screen.album_transition_slide_left'],['slide_up','screen.album_transition_slide_up'],
+ ['wipe_left','screen.album_transition_wipe_left'],['wipe_down','screen.album_transition_wipe_down'],
+ ['blinds','screen.album_transition_blinds'],['checkerboard','screen.album_transition_checkerboard'],
+ ['center_out','screen.album_transition_center_out'],['edge_in','screen.album_transition_edge_in'],
+ ['zoom_fade','screen.album_transition_zoom_fade'],['random','screen.album_transition_random']
+],'fade');albumTransition.id='screenAlbumTransition';
+const albumDuration=input(300,'range',{id:'screenAlbumDuration',min:100,max:1500,step:50}),albumDurationValue=h('output',{id:'screenAlbumDurationValue'},'300 ms');
 const albumState=h('p',{class:'help',id:'screenAlbumState',role:'status'});let albumData=null,albumDirty=false,albumBusy=false;
-const albumControls=[albumPriority,albumBrightness,albumExternal,albumBattery,albumExitSingle,albumExitDouble,albumExitManual];
-function albumValues(){return {priority:albumPriority.value,brightness:Number(albumBrightness.value),external_minutes:Number(albumExternal.value),battery_minutes:Number(albumBattery.value),exit_single:albumExitSingle.checked,exit_double:albumExitDouble.checked,exit_manual:albumExitManual.checked};}
-function albumFill(p){albumPriority.value=p.priority;albumBrightness.value=p.brightness;albumBrightnessValue.textContent=p.brightness+'%';albumExternal.value=p.external_minutes;albumBattery.value=p.battery_minutes;albumExitSingle.checked=p.exit_single;albumExitDouble.checked=p.exit_double;albumExitManual.checked=p.exit_manual;}
-function albumMatches(actual,expected){return !!actual&&actual.priority===expected.priority&&actual.brightness===expected.brightness&&actual.external_minutes===expected.external_minutes&&actual.battery_minutes===expected.battery_minutes&&actual.exit_single===expected.exit_single&&actual.exit_double===expected.exit_double&&actual.exit_manual===expected.exit_manual;}
-function renderAlbum(){albumBrightnessValue.textContent=albumBrightness.value+'%';albumControls.forEach(el=>el.disabled=albumBusy);document.querySelector('#screenAlbumLoad').disabled=albumBusy;document.querySelector('#screenAlbumSave').disabled=albumBusy||!albumDirty||albumData?.dedicated_album_supported!==true;}
+const albumControls=[albumPriority,albumBrightness,albumExternal,albumBattery,albumExitSingle,albumExitDouble,albumExitManual,albumTransition,albumDuration];
+function albumValues(){const p={priority:albumPriority.value,brightness:Number(albumBrightness.value),external_minutes:Number(albumExternal.value),battery_minutes:Number(albumBattery.value),exit_single:albumExitSingle.checked,exit_double:albumExitDouble.checked,exit_manual:albumExitManual.checked};if(albumData?.album_transition_supported===true){p.transition=albumTransition.value;p.duration_ms=Number(albumDuration.value);}return p;}
+function albumFill(p){albumPriority.value=p.priority;albumBrightness.value=p.brightness;albumBrightnessValue.textContent=p.brightness+'%';albumExternal.value=p.external_minutes;albumBattery.value=p.battery_minutes;albumExitSingle.checked=p.exit_single;albumExitDouble.checked=p.exit_double;albumExitManual.checked=p.exit_manual;albumTransition.value=p.transition||'fade';albumDuration.value=p.duration_ms||300;albumDurationValue.textContent=albumDuration.value+' ms';}
+function albumMatches(actual,expected){return !!actual&&actual.priority===expected.priority&&actual.brightness===expected.brightness&&actual.external_minutes===expected.external_minutes&&actual.battery_minutes===expected.battery_minutes&&actual.exit_single===expected.exit_single&&actual.exit_double===expected.exit_double&&actual.exit_manual===expected.exit_manual&&(!('transition'in expected)||(actual.transition===expected.transition&&actual.duration_ms===expected.duration_ms));}
+function renderAlbum(){albumBrightnessValue.textContent=albumBrightness.value+'%';albumDurationValue.textContent=albumDuration.value+' ms';albumControls.forEach(el=>el.disabled=albumBusy);const transitionEnabled=albumData?.album_transition_supported===true;albumTransition.disabled=albumBusy||!transitionEnabled;albumDuration.disabled=albumBusy||!transitionEnabled;document.querySelector('#screenAlbumLoad').disabled=albumBusy;document.querySelector('#screenAlbumSave').disabled=albumBusy||!albumDirty||albumData?.dedicated_album_supported!==true;}
 function markAlbumDirty(){albumDirty=true;renderAlbum();}
-albumControls.forEach(el=>el.addEventListener(el===albumBrightness?'input':'change',()=>{if(el===albumBrightness)albumBrightnessValue.textContent=albumBrightness.value+'%';markAlbumDirty();}));
+albumControls.forEach(el=>el.addEventListener(el===albumBrightness||el===albumDuration?'input':'change',()=>{if(el===albumBrightness)albumBrightnessValue.textContent=albumBrightness.value+'%';if(el===albumDuration)albumDurationValue.textContent=albumDuration.value+' ms';markAlbumDirty();}));
 async function loadAlbumPolicy(){if(albumBusy)return;albumBusy=true;renderAlbum();albumState.textContent=t('screen.album_loading');try{const d=await command('screen.album.mode.get');if(!d.album_settings)throw Error(t('screen.album_unavailable'));albumData=d;albumFill(d.album_settings);albumDirty=false;albumState.textContent=d.dedicated_album_supported?(d.album_settings_applied?t('screen.album_confirmed'):t('screen.album_syncing')):t('screen.album_waiting');}catch(error){albumState.textContent=String(error?.message||error);}finally{albumBusy=false;renderAlbum();}}
-async function saveAlbumPolicy(){if(albumBusy||!albumDirty)return;const params=albumValues();if(!['high','low'].includes(params.priority)||!num(params.brightness)||params.brightness<1||params.brightness>100||!num(params.external_minutes)||params.external_minutes<0||params.external_minutes>1440||!num(params.battery_minutes)||params.battery_minutes<0||params.battery_minutes>1440)throw Error(t('screen.invalid'));albumBusy=true;renderAlbum();albumState.textContent=t('screen.album_saving');try{await mediaOperation('screen.album.mode.policy',params);const until=Date.now()+8000;while(Date.now()<until){const d=await command('screen.album.mode.get');albumData=d;if(d.album_settings_applied&&albumMatches(d.album_mode,params)){albumFill(d.album_settings);albumDirty=false;albumState.textContent=t('screen.album_confirmed');return;}await pause(200);}throw Error(t('screen.album_unconfirmed'));}catch(error){albumState.textContent=String(error?.message||error);throw error;}finally{albumBusy=false;renderAlbum();}}
-const albumSection=section('screen.album_settings',h('p',{class:'help',i18n:'screen.album_help'}),fieldRow('screen.album_priority',albumPriority),h('div',{class:'stack'},fieldRow('screen.album_brightness',albumBrightness),albumBrightnessValue),h('div',{class:'row'},fieldRow('screen.album_external_minutes',albumExternal),fieldRow('screen.album_battery_minutes',albumBattery)),fieldRow('screen.album_exit_single',albumExitSingle),fieldRow('screen.album_exit_double',albumExitDouble),fieldRow('screen.album_exit_manual',albumExitManual),h('div',{class:'row'},button('screen.album_reload',loadAlbumPolicy,{id:'screenAlbumLoad'}),button('screen.album_save',saveAlbumPolicy,{id:'screenAlbumSave',disabled:true})),albumState);albumSection.id='screenAlbumSettings';
+async function saveAlbumPolicy(){if(albumBusy||!albumDirty)return;const params=albumValues();if(!['high','low'].includes(params.priority)||!num(params.brightness)||params.brightness<1||params.brightness>100||!num(params.external_minutes)||params.external_minutes<0||params.external_minutes>1440||!num(params.battery_minutes)||params.battery_minutes<0||params.battery_minutes>1440||(params.transition!==undefined&&!['none','fade','slide_left','slide_up','wipe_left','wipe_down','blinds','checkerboard','center_out','edge_in','zoom_fade','random'].includes(params.transition))||(params.duration_ms!==undefined&&(!num(params.duration_ms)||params.duration_ms<100||params.duration_ms>1500)))throw Error(t('screen.invalid'));albumBusy=true;renderAlbum();albumState.textContent=t('screen.album_saving');try{await mediaOperation('screen.album.mode.policy',params);const until=Date.now()+8000;while(Date.now()<until){const d=await command('screen.album.mode.get');albumData=d;if(d.album_settings_applied&&albumMatches(d.album_mode,params)){albumFill(d.album_settings);albumDirty=false;albumState.textContent=t('screen.album_confirmed');return;}await pause(200);}throw Error(t('screen.album_unconfirmed'));}catch(error){albumState.textContent=String(error?.message||error);throw error;}finally{albumBusy=false;renderAlbum();}}
+const albumSection=section('screen.album_settings',h('p',{class:'help',i18n:'screen.album_help'}),fieldRow('screen.album_priority',albumPriority),h('div',{class:'stack'},fieldRow('screen.album_brightness',albumBrightness),albumBrightnessValue),h('div',{class:'row'},fieldRow('screen.album_external_minutes',albumExternal),fieldRow('screen.album_battery_minutes',albumBattery)),fieldRow('screen.album_transition',albumTransition),h('div',{class:'stack'},fieldRow('screen.album_duration',albumDuration),albumDurationValue),h('p',{class:'help',i18n:'screen.album_transition_help'}),fieldRow('screen.album_exit_single',albumExitSingle),fieldRow('screen.album_exit_double',albumExitDouble),fieldRow('screen.album_exit_manual',albumExitManual),h('div',{class:'row'},button('screen.album_reload',loadAlbumPolicy,{id:'screenAlbumLoad'}),button('screen.album_save',saveAlbumPolicy,{id:'screenAlbumSave',disabled:true})),albumState);albumSection.id='screenAlbumSettings';
 const cameraUrl=input('','url',{id:'screenCameraUrl',placeholder:'http://camera/mjpeg?width={width}&height={height}'}),cameraUser=input('','text',{id:'screenCameraUser',autocomplete:'off'}),cameraPassword=input('','password',{id:'screenCameraPassword',autocomplete:'new-password'}),cameraWidth=input(320,'number',{id:'screenCameraWidth',min:1,max:480}),cameraHeight=input(240,'number',{id:'screenCameraHeight',min:1,max:854}),cameraFps=input(1,'number',{id:'screenCameraFps',min:1,max:10}),cameraTls=input('','checkbox',{id:'screenCameraTls',checked:true}),cameraState=h('p',{class:'help',id:'screenCameraState',role:'status'});
 async function cameraRefresh(load=false){const d=await command('screen.stream.get');if(load){cameraUrl.value=d.url||'';cameraUser.value=d.username||'';cameraPassword.value='';cameraWidth.value=d.width;cameraHeight.value=d.height;cameraFps.value=d.fps;cameraTls.checked=d.verify_tls;}
  cameraState.textContent=t('screen.camera_status',{state:t('screen.camera_'+d.state),frames:d.frames||0,width:d.actual_width||0,height:d.actual_height||0,fps:((d.actual_millifps||0)/1000).toFixed(1),error:d.error||0});}
@@ -1325,17 +1344,31 @@ function g3Manifest(value,url,channel){
  if(!Object.keys(components).length)throw Error('Empty G3 manifest');
  return {build:value.build,components,changelog:Array.isArray(value.changelog)?value.changelog.filter(s=>typeof s==='string').slice(0,20).map(s=>s.slice(0,300)):[]};
 }
-async function g3Read(url,max){
- const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),30000);
+async function g3Read(url,max,onProgress){
+ const controller=new AbortController();let timer,expired=false,reader,finished=false;
+ const arm=()=>{clearTimeout(timer);timer=setTimeout(()=>{expired=true;controller.abort();},30000);};
+ arm();
  try{
   const response=await fetch(url,{cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:controller.signal});
   if(!response.ok)throw Error('HTTP '+response.status);
   if(!response.body?.getReader)throw Error('Streaming fetch unavailable');
-  const reader=response.body.getReader(),chunks=[];let size=0;
-  try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>max)throw Error('Response too large');chunks.push(value);}}
-  finally{await reader.cancel().catch(()=>{});}
+  arm();reader=response.body.getReader();const chunks=[];let size=0;
+  while(true){
+   const {done,value}=await reader.read();
+   if(expired)throw Error('OTA download stalled: no data for 30 seconds');
+   if(done){finished=true;break;}
+   if(!value.length)continue;
+   size+=value.length;if(size>max)throw Error('Response too large');
+   chunks.push(value);arm();onProgress?.(size,max);
+  }
   const out=new Uint8Array(size);let at=0;for(const chunk of chunks){out.set(chunk,at);at+=chunk.length;}return out;
- }finally{clearTimeout(timer);}
+ }catch(error){
+  if(expired)throw Error('OTA download stalled: no data for 30 seconds');
+  throw error;
+ }finally{
+  clearTimeout(timer);
+  if(reader&&!finished){try{Promise.resolve(reader.cancel()).catch(()=>{});}catch{}}
+ }
 }
 
 /* Native Web Crypto is unavailable on a device's plain HTTP LAN WebUI.
@@ -1356,8 +1389,8 @@ async function g3Sha256(bytes){
  }
  return Array.from(H,x=>x.toString(16).padStart(8,'0')).join('');
 }
-async function g3VerifiedAsset(a){
- const bytes=await g3Read(a.url,a.size);
+async function g3VerifiedAsset(a,onProgress){
+ const bytes=await g3Read(a.url,a.size,onProgress);
  if(bytes.length!==a.size||await g3Sha256(bytes)!==a.sha256)throw Error('Asset size or SHA256 mismatch');
  return bytes;
 }
@@ -1418,6 +1451,7 @@ function customUpdatePanel(){
  }
  function renderAsset(asset,displayName){
   const {kind,version,size,sha256,url,format}=asset,generationAtRender=generation;
+  const downloadProgress=(received,total)=>{if(generationAtRender===generation&&!UI.identityChanged)state.textContent=tr('Downloading: ','正在下载：')+Math.floor(received*100/total)+'% ('+received.toLocaleString()+' / '+total.toLocaleString()+' bytes)';};
   const installed=versionFor(kind),detail=h('p',{class:'help'},version+' · '+size.toLocaleString()+' bytes'+(installed?' · '+tr('installed ','当前 ')+installed:''));
   const hash=h('p',{class:'help',style:'overflow-wrap:anywhere'},'SHA256: '+sha256);
   const ext=({esp32:format==='signed'?'.signed':'.bin',mcu:'.bin',sense:'.pack',font:'.iotfnt',firmware:'.bin'}[kind]||'.bin');
@@ -1427,11 +1461,11 @@ function customUpdatePanel(){
    if(busy||generationAtRender!==generation||UI.identityChanged)return;
    busy=true;check.disabled=true;download.disabled=true;
    try{
-    const bytes=await g3Read(url,size);
+    const bytes=await g3Read(url,size,downloadProgress);
     if(bytes.length!==size||await g3Sha256(bytes)!==sha256)throw Error(tr('Asset size or SHA256 mismatch','资源大小或 SHA256 校验失败'));
     if(generationAtRender!==generation||UI.identityChanged)return;
-    saveDownload(bytes,filename);
-   }finally{busy=false;check.disabled=false;download.disabled=false;}
+    saveDownload(bytes,filename);state.textContent=tr('Download verified.','下载校验完成。');
+   }catch(error){if(generationAtRender===generation)state.textContent=error.message;throw error;}finally{busy=false;check.disabled=false;download.disabled=false;}
   });
   const controls=h('div',{class:'row'},download);
   if(kind==='esp32'&&format==='signed'&&installed!==version){
@@ -1442,7 +1476,7 @@ function customUpdatePanel(){
     if(busy||generationAtRender!==generation||UI.identityChanged||versionFor(kind)===version)return;
     busy=true;check.disabled=true;download.disabled=true;
     try{
-     const bytes=await g3Read(url,size);
+     const bytes=await g3Read(url,size,downloadProgress);
      if(bytes.length!==size||await g3Sha256(bytes)!==sha256)throw Error(tr('Asset size or SHA256 mismatch','资源大小或 SHA256 校验失败'));
      if(generationAtRender!==generation||UI.identityChanged||versionFor(kind)===version)return;
      const r=await deviceFetch('/api/v1/ota/upload',{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:bytes});
@@ -1459,7 +1493,7 @@ function customUpdatePanel(){
     const guard=()=>generationAtRender===generation&&!UI.identityChanged&&versionFor(kind)!==version;
     try{
      await installFirmware(async()=>{
-      const bytes=await g3VerifiedAsset(asset);
+      const bytes=await g3VerifiedAsset(asset,downloadProgress);
       if(!guard())throw Error(t('screen.changed'));
       return {bytes,sha256};
      },{title:tr('Install MCU','安装 MCU'),

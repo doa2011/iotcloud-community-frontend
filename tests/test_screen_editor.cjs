@@ -670,3 +670,37 @@ test('Sense preview selects cloudy weather, reports diagnostics and restores rea
   assert.ok(!writes.some(x=>x.action==='screen.weather.set'));
  }finally{dom.window.close();}
 });
+
+
+test('G3 OTA reader resets idle timeout on each nonempty chunk and reports a stalled connection',async()=>{
+ const source=fs.readFileSync(path.resolve(__dirname,'../DAIKIN/web/screen.js'),'utf8');
+ const code=source.slice(source.indexOf('async function g3Read('),source.indexOf('/* Native Web Crypto'));
+ assert.ok(code.startsWith('async function g3Read('));
+ function fakeReader(parts){
+  let now=0,next=0,signal,canceled=false;const timers=new Map(),progress=[];
+  function advance(ms){
+   now+=ms;
+   for(const [id,t] of [...timers])if(t.at<=now&&timers.has(id)){timers.delete(id);t.fn();}
+  }
+  const ctx={AbortController,Uint8Array,Promise,Error,
+   setTimeout(fn,ms){const id=++next;timers.set(id,{at:now+ms,fn});return id;},
+   clearTimeout(id){timers.delete(id);},
+   fetch:async(_url,opts)=>{signal=opts.signal;return {ok:true,body:{getReader(){return {
+    async read(){const part=parts.shift();if(!part)return {done:true};advance(part.ms);
+     if(signal.aborted)throw Error('signal is aborted without reason');
+     return {done:false,value:Uint8Array.from(part.bytes)};},
+    async cancel(){canceled=true;}
+   };}}};}
+  };
+  const run=vm.runInNewContext(code+'\ng3Read',ctx);
+  return {run:()=>run('https://example.com/file',6,(n,max)=>progress.push([n,max])),
+   progress,timers,aborted:()=>signal.aborted,canceled:()=>canceled};
+ }
+ const active=fakeReader([{ms:25000,bytes:[1,2]},{ms:25000,bytes:[3,4]},{ms:25000,bytes:[5,6]}]);
+ assert.deepEqual(Array.from(await active.run()),[1,2,3,4,5,6]);assert.deepEqual(active.progress,[[2,6],[4,6],[6,6]]);
+ assert.equal(active.aborted(),false);assert.equal(active.timers.size,0);
+ const stalled=fakeReader([{ms:20000,bytes:[1]},{ms:31000,bytes:[2]}]);
+ await assert.rejects(stalled.run(),/no data for 30 seconds/);assert.equal(stalled.aborted(),true);assert.equal(stalled.canceled(),true);assert.equal(stalled.timers.size,0);
+ const oversized=fakeReader([{ms:1,bytes:[1,2,3,4,5,6,7]}]);
+ await assert.rejects(oversized.run(),/Response too large/);assert.equal(oversized.canceled(),true);assert.equal(oversized.timers.size,0);
+});
