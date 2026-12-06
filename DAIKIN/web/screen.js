@@ -906,11 +906,17 @@ const weatherPerfMode=select([[0,'screen.weather_perf_auto'],[1,'screen.weather_
  weatherPerfInterval=input(50,'range',{id:'screenWeatherPerfInterval',min:33,max:100,step:1}),
  weatherPerfIntervalValue=h('output',{id:'screenWeatherPerfIntervalValue'},'50 ms'),
  weatherPerfState=h('p',{class:'help',id:'screenWeatherPerfState',role:'status'});
+const playSeconds=input(15,'number',{id:'sensePlaySeconds',min:1,max:255,step:1}),
+ quietMinutes=input(5,'number',{id:'senseQuietMinutes',min:0,max:255,step:1}),
+ cycleHelp=h('p',{class:'help'});
+for(const control of [playSeconds,quietMinutes])control.addEventListener('input',()=>{weatherPerfDirty=true;});
 let weatherPerfData=null,weatherPerfBusy=false,weatherPerfDirty=false,weatherPerfLoadPromise=null,weatherPerfGeneration=0;
 function renderWeatherPerf(data,syncControls=!weatherPerfDirty){
  const refreshValues=!!data&&syncControls;if(data)weatherPerfData=data;
  const d=weatherPerfData||{supported:false,state:'unsupported',mode:0,complexity:1,interval_ms:50};
- if(refreshValues){weatherPerfMode.value=String(d.mode??0);weatherPerfComplexity.value=String(d.complexity??1);weatherPerfInterval.value=String(d.interval_ms??50);}
+ playSeconds.disabled=quietMinutes.disabled=weatherPerfBusy||!d.cycle_supported;
+ cycleHelp.textContent=t(d.cycle_supported?'screen.cycle_help':'screen.cycle_update');
+ if(refreshValues){playSeconds.value=String(d.play_seconds??15);quietMinutes.value=String(d.quiet_minutes??5);weatherPerfMode.value=String(d.mode??0);weatherPerfComplexity.value=String(d.complexity??1);weatherPerfInterval.value=String(d.interval_ms??50);}
  weatherPerfIntervalValue.textContent=weatherPerfInterval.value+' ms';
  const supported=!!d.supported;
  weatherPerfMode.disabled=weatherPerfComplexity.disabled=weatherPerfBusy||!supported;
@@ -933,6 +939,10 @@ async function saveWeatherPerformance(){
  if(weatherPerfBusy)return;
  const params={mode:Number(weatherPerfMode.value),complexity:Number(weatherPerfComplexity.value),interval_ms:Number(weatherPerfInterval.value)};
  if(!Number.isInteger(params.mode)||params.mode<0||params.mode>1||!Number.isInteger(params.complexity)||params.complexity<0||params.complexity>2||!Number.isInteger(params.interval_ms)||params.interval_ms<33||params.interval_ms>100)throw Error(t('screen.invalid'));
+ if(weatherPerfData?.cycle_supported){
+  params.play_seconds=Number(playSeconds.value);params.quiet_minutes=Number(quietMinutes.value);
+  if(!quietMinutes.value||!Number.isInteger(params.play_seconds)||params.play_seconds<1||params.play_seconds>255||!Number.isInteger(params.quiet_minutes)||params.quiet_minutes<0||params.quiet_minutes>255)throw Error(t('screen.invalid'));
+ }
  weatherPerfGeneration++; // Ignore any telemetry read that began before this save.
  weatherPerfBusy=true;renderWeatherPerf();weatherPerfState.textContent=t('screen.weather_perf_pending');
  try{
@@ -940,7 +950,7 @@ async function saveWeatherPerformance(){
   const deadline=Date.now()+8000;
   while(Date.now()<deadline){
    const d=await command('screen.weather.performance.get');renderWeatherPerf(d,false);
-   if(d.available&&d.applied===true&&d.state==='complete'&&d.mode===params.mode&&d.complexity===params.complexity&&d.interval_ms===params.interval_ms){
+   if(d.available&&d.applied===true&&d.state==='complete'&&d.mode===params.mode&&d.complexity===params.complexity&&d.interval_ms===params.interval_ms&&(!params.play_seconds||(d.cycle_supported&&d.play_seconds===params.play_seconds&&d.quiet_minutes===params.quiet_minutes))){
     weatherPerfDirty=false;renderWeatherPerf(d,true);return;
    }
    if(d.state==='mcu_rejected')throw Error(t('screen.weather_perf_'+d.state));
@@ -954,7 +964,7 @@ weatherPerfComplexity.addEventListener('change',()=>{weatherPerfDirty=true;});
 weatherPerfInterval.addEventListener('input',()=>{weatherPerfDirty=true;weatherPerfIntervalValue.textContent=weatherPerfInterval.value+' ms';});
 weatherPerfMode.id='screenWeatherPerfMode';weatherPerfComplexity.id='screenWeatherPerfComplexity';
 const weatherPerfSave=button('screen.weather_perf_save',saveWeatherPerformance,{id:'screenWeatherPerfSave',disabled:true});
-const weatherPerfSection=section('screen.weather_performance',h('p',{class:'help',i18n:'screen.weather_perf_help'}),fieldRow('screen.weather_perf_mode',weatherPerfMode),fieldRow('screen.weather_perf_complexity',weatherPerfComplexity),fieldRow('screen.weather_perf_interval',h('div',{class:'stack'},weatherPerfInterval,weatherPerfIntervalValue)),weatherPerfSave,weatherPerfState);
+const weatherPerfSection=section('screen.weather_performance',h('p',{class:'help',i18n:'screen.weather_perf_help'}),fieldRow('screen.weather_perf_mode',weatherPerfMode),fieldRow('screen.weather_perf_complexity',weatherPerfComplexity),fieldRow('screen.weather_perf_interval',h('div',{class:'stack'},weatherPerfInterval,weatherPerfIntervalValue)),fieldRow('screen.cycle_play',playSeconds),fieldRow('screen.cycle_quiet',quietMinutes),cycleHelp,weatherPerfSave,weatherPerfState);
 weatherPerfSection.open=true;I18N.onChange(()=>renderWeatherPerf());
 window.setInterval(()=>{if(!weatherPerfBusy&&document.visibilityState!=='hidden')loadWeatherPerformance().catch(()=>{});},3000);
 const weather=section('screen.weather',button('screen.load',loadWeather),fieldRow('screen.enabled',weatherEnabled),fieldRow('screen.provider',provider),hostRow,keyRow,clearKeyRow,fieldRow('screen.latitude',lat),fieldRow('screen.longitude',lon),fieldRow('screen.location',place),fieldRow('screen.interval',interval),fieldRow('screen.verify_tls',verifyTls),h('div',{class:'row'},button('common.save',async()=>{const free=provider.value==='openmeteo',c={enabled:weatherEnabled.checked,provider:provider.value,latitude:Number(lat.value),longitude:Number(lon.value),label:place.value,interval:Number(interval.value),verify_tls:verifyTls.checked,clear_key:free||clearKey.checked};if(provider.value==='qweather')c.host=host.value;if(!free&&key.value)c.key=key.value;await command('screen.weather.set',c);await loadWeather();}),button('screen.refresh',async()=>{await command('screen.weather.refresh');await loadWeather();})),weatherState,weatherPerfSection,previewPanel,h('p',{class:'help'},h('a',{href:'https://open-meteo.com/',target:'_blank',rel:'noopener'},'Open-Meteo · CC BY 4.0'),' · ',h('a',{href:'https://www.qweather.com/',target:'_blank',rel:'noopener'},'QWeather'),' · ',h('a',{href:'https://www.seniverse.com/',target:'_blank',rel:'noopener'},'Seniverse'),' · ',h('a',{href:'https://openweathermap.org/',target:'_blank',rel:'noopener'},'OpenWeather')));
